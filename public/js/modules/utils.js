@@ -5,6 +5,9 @@ export function showToast(message, type = 'info', duration = 3200) {
     container = document.createElement('div');
     container.id = 'toast-container';
     container.className = 'toast-container';
+    container.setAttribute('role', 'status');
+    container.setAttribute('aria-live', 'polite');
+    container.setAttribute('aria-atomic', 'true');
     document.body.appendChild(container);
   }
 
@@ -16,10 +19,15 @@ export function showToast(message, type = 'info', duration = 3200) {
   else if (type === 'warning') iconName = 'alert-triangle';
   else if (type === 'error' || type === 'danger') iconName = 'alert-circle';
 
-  toastEl.innerHTML = `
-    <i data-lucide="${iconName}" style="width:16px; height:16px; flex-shrink:0;"></i>
-    <span>${message}</span>
-  `;
+  const iconEl = document.createElement('i');
+  iconEl.setAttribute('data-lucide', iconName);
+  iconEl.style.cssText = 'width:16px; height:16px; flex-shrink:0;';
+
+  const textEl = document.createElement('span');
+  textEl.textContent = message;
+
+  toastEl.appendChild(iconEl);
+  toastEl.appendChild(textEl);
   container.appendChild(toastEl);
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
@@ -173,5 +181,112 @@ export const Utils = {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  },
+
+  clearFormErrors(form) {
+    if (!form) return;
+    form.querySelectorAll('.form-error-summary').forEach(el => el.remove());
+    form.querySelectorAll('.field-error').forEach(el => el.remove());
+    form.querySelectorAll('.is-invalid').forEach(el => {
+      el.classList.remove('is-invalid');
+      el.removeAttribute('aria-invalid');
+      const errId = el.id ? `${el.id}-error` : '';
+      if (errId && el.getAttribute('aria-describedby') === errId) {
+        el.removeAttribute('aria-describedby');
+      }
+    });
+  },
+
+  validateForm(form, customRules = []) {
+    if (!form) return true;
+    this.clearFormErrors(form);
+
+    const errors = [];
+    const seen = new Set();
+
+    const addError = (field, message) => {
+      if (!field || seen.has(field)) return;
+      seen.add(field);
+      const labelEl = field.id ? form.querySelector(`label[for="${field.id}"]`) : field.closest('.form-group')?.querySelector('label');
+      const label = labelEl ? labelEl.textContent.replace(/\s*\*\s*$/, '').trim() : (field.name || 'Field');
+      errors.push({ field, label, message });
+    };
+
+    const controls = Array.from(form.querySelectorAll('input, select, textarea'));
+    for (const field of controls) {
+      if (field.disabled || field.type === 'hidden') continue;
+      if (field.offsetParent === null) continue;
+      if (!field.checkValidity()) {
+        let msg = field.validationMessage || 'Please enter a valid value.';
+        if (field.validity.valueMissing) msg = 'This field is required.';
+        addError(field, msg);
+      }
+    }
+
+    for (const rule of customRules) {
+      if (!rule || !rule.field) continue;
+      const msg = typeof rule.check === 'function' ? rule.check() : '';
+      if (msg) addError(rule.field, msg);
+    }
+
+    if (errors.length === 0) return true;
+
+    const summary = document.createElement('div');
+    summary.className = 'form-error-summary';
+    summary.setAttribute('role', 'alert');
+    summary.setAttribute('tabindex', '-1');
+
+    const title = document.createElement('div');
+    title.className = 'form-error-summary-title';
+    title.textContent = errors.length === 1 ? 'Please fix 1 issue before submitting:' : `Please fix ${errors.length} issues before submitting:`;
+    summary.appendChild(title);
+
+    const list = document.createElement('ul');
+    errors.forEach(({ field, label, message }) => {
+      field.classList.add('is-invalid');
+      field.setAttribute('aria-invalid', 'true');
+
+      const errId = field.id ? `${field.id}-error` : `err-${Math.random().toString(36).slice(2, 8)}`;
+      const errEl = document.createElement('p');
+      errEl.className = 'field-error';
+      errEl.id = errId;
+      errEl.textContent = message;
+
+      const group = field.closest('.form-group');
+      if (group) {
+        group.appendChild(errEl);
+      } else {
+        field.insertAdjacentElement('afterend', errEl);
+      }
+      if (!field.hasAttribute('aria-describedby')) {
+        field.setAttribute('aria-describedby', errId);
+      }
+
+      const clearOnFix = () => {
+        if (field.checkValidity()) {
+          field.classList.remove('is-invalid');
+          field.removeAttribute('aria-invalid');
+          errEl.remove();
+        }
+      };
+      field.addEventListener('input', clearOnFix, { once: false });
+      field.addEventListener('change', clearOnFix, { once: false });
+
+      const li = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = field.id ? `#${field.id}` : '#';
+      link.textContent = `${label}: ${message}`;
+      link.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        field.focus();
+      });
+      li.appendChild(link);
+      list.appendChild(li);
+    });
+
+    summary.appendChild(list);
+    form.prepend(summary);
+    summary.focus();
+    return false;
   }
 };

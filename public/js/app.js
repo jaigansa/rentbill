@@ -114,6 +114,7 @@ const App = {
     // Property Form (Create / Edit)
     document.getElementById('form-property')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!this.validateForm(e.target)) return;
       const propId = document.getElementById('prop-id').value;
       const p = {
         name: document.getElementById('prop-name').value.trim(),
@@ -146,6 +147,7 @@ const App = {
     // Tenant Form (Create / Edit)
     document.getElementById('form-tenant')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!this.validateForm(e.target)) return;
       const tenantId = document.getElementById('tenant-id').value;
       const propIdVal = document.getElementById('tenant-prop-id').value;
       const isActiveVal = document.getElementById('tenant-is-active')?.value !== '0';
@@ -208,29 +210,27 @@ const App = {
       const billId = document.getElementById('bill-id').value;
       const tenantId = parseInt(document.getElementById('bill-tenant-select').value, 10);
       const propId = parseInt(document.getElementById('bill-property-id').value, 10);
-
-      if (!propId) {
-        this.toast('Selected tenant has no assigned property unit.', 'warning');
-        return;
-      }
-
       const wType = document.getElementById('bill-water-type').value;
-
       const prevElec = parseFloat(document.getElementById('bill-prev-meter').value) || 0;
       const currElec = parseFloat(document.getElementById('bill-curr-meter').value) || 0;
-      if (currElec < prevElec) {
-        this.toast(`Current Electricity Meter reading (${currElec}) cannot be less than Previous reading (${prevElec}).`, 'warning');
-        document.getElementById('bill-curr-meter')?.focus();
-        return;
-      }
-
       const prevWater = parseFloat(document.getElementById('bill-prev-water-meter').value) || 0;
       const currWater = parseFloat(document.getElementById('bill-curr-water-meter').value) || 0;
-      if (wType === 'METER' && currWater < prevWater) {
-        this.toast(`Current Water Meter reading (${currWater}) cannot be less than Previous reading (${prevWater}).`, 'warning');
-        document.getElementById('bill-curr-water-meter')?.focus();
-        return;
-      }
+
+      const isValid = this.validateForm(e.target, [
+        {
+          field: document.getElementById('bill-tenant-select'),
+          check: () => (!propId ? 'Selected tenant has no assigned property unit.' : '')
+        },
+        {
+          field: document.getElementById('bill-curr-meter'),
+          check: () => (currElec < prevElec ? `Must be at least the previous reading (${prevElec}).` : '')
+        },
+        {
+          field: document.getElementById('bill-curr-water-meter'),
+          check: () => (wType === 'METER' && currWater < prevWater ? `Must be at least the previous reading (${prevWater}).` : '')
+        }
+      ]);
+      if (!isValid) return;
 
       const b = {
         tenant_id: tenantId,
@@ -279,6 +279,14 @@ const App = {
     // Payment Form
     document.getElementById('form-payment')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const payAmountEl = document.getElementById('pay-amount');
+      const isValid = this.validateForm(e.target, [
+        {
+          field: payAmountEl,
+          check: () => ((parseFloat(payAmountEl?.value) || 0) <= 0 ? 'Payment amount must be greater than 0.' : '')
+        }
+      ]);
+      if (!isValid) return;
       const billId = parseInt(document.getElementById('pay-bill-id').value, 10);
       const pay = {
         bill_id: billId,
@@ -304,6 +312,14 @@ const App = {
     // Edit Payment Form (Update / Delete)
     document.getElementById('form-edit-payment')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const editPayAmountEl = document.getElementById('edit-pay-amount');
+      const isValid = this.validateForm(e.target, [
+        {
+          field: editPayAmountEl,
+          check: () => ((parseFloat(editPayAmountEl?.value) || 0) <= 0 ? 'Payment amount must be greater than 0.' : '')
+        }
+      ]);
+      if (!isValid) return;
       const id = parseInt(document.getElementById('edit-pay-id').value, 10);
       const billId = parseInt(document.getElementById('edit-pay-bill-id').value, 10);
       const payData = {
@@ -341,6 +357,14 @@ const App = {
     // Expense Form (Create / Edit)
     document.getElementById('form-expense')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const expAmountEl = document.getElementById('expense-amount');
+      const isValid = this.validateForm(e.target, [
+        {
+          field: expAmountEl,
+          check: () => ((parseFloat(expAmountEl?.value) || 0) <= 0 ? 'Expense amount must be greater than 0.' : '')
+        }
+      ]);
+      if (!isValid) return;
       const expenseId = document.getElementById('expense-id').value;
       const propId = parseInt(document.getElementById('expense-property-id').value, 10);
       const expenseData = {

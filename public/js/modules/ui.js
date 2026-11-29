@@ -248,11 +248,59 @@ export const UI = {
       }
     });
 
-    // Close on backdrop click
+    // Initialize dialog ARIA attributes & close button labels
     document.querySelectorAll('.modal').forEach(m => {
+      if (!m.hasAttribute('role')) m.setAttribute('role', 'dialog');
+      if (!m.hasAttribute('aria-modal')) m.setAttribute('aria-modal', 'true');
+      const titleEl = m.querySelector('.modal-header h3, .modal-header h2');
+      if (titleEl && !m.hasAttribute('aria-labelledby')) {
+        if (!titleEl.id) titleEl.id = `${m.id}-title`;
+        m.setAttribute('aria-labelledby', titleEl.id);
+      }
+      const closeBtn = m.querySelector('.modal-close');
+      if (closeBtn && !closeBtn.hasAttribute('aria-label')) {
+        closeBtn.setAttribute('aria-label', 'Close');
+      }
+      // Use custom accessible inline validation instead of native browser bubbles
+      m.querySelectorAll('form').forEach(f => {
+        f.setAttribute('novalidate', '');
+        f.addEventListener('reset', () => this.clearFormErrors?.(f));
+      });
+      // Close on backdrop click
       m.addEventListener('click', (e) => {
         if (e.target === m) this.closeModal(m.id);
       });
+    });
+
+    // Global keyboard handling for active modals (Escape to close, Tab focus trap)
+    document.addEventListener('keydown', (e) => {
+      const activeModals = Array.from(document.querySelectorAll('.modal.active'));
+      if (activeModals.length === 0) return;
+      const topModal = activeModals[activeModals.length - 1];
+
+      if (e.key === 'Escape') {
+        const lockScreen = document.getElementById('app-lock-screen');
+        if (lockScreen && lockScreen.style.display !== 'none') return;
+        e.preventDefault();
+        this.closeModal(topModal.id);
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const focusable = Array.from(topModal.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(el => el.offsetParent !== null);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     });
 
     // Close all open card dropdowns when clicking anywhere outside
@@ -267,15 +315,45 @@ export const UI = {
   },
 
   openModal(id) {
-    document.getElementById(id)?.classList.add('active');
+    const modal = document.getElementById(id);
+    if (!modal) return;
+    if (!this._modalFocusStack) this._modalFocusStack = [];
+    if (!modal.classList.contains('active') && document.activeElement instanceof HTMLElement) {
+      this._modalFocusStack.push({ id, trigger: document.activeElement });
+    }
+    modal.querySelectorAll('form').forEach(f => this.clearFormErrors?.(f));
+    modal.classList.add('active');
     this.refreshIcons();
+
+    requestAnimationFrame(() => {
+      const firstFocusable = modal.querySelector(
+        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]):not(.modal-close), .modal-close'
+      );
+      if (firstFocusable instanceof HTMLElement) {
+        firstFocusable.focus();
+      } else {
+        const dialog = modal.querySelector('.modal-dialog') || modal;
+        dialog.setAttribute('tabindex', '-1');
+        dialog.focus();
+      }
+    });
   },
 
   closeModal(id) {
-    document.getElementById(id)?.classList.remove('active');
+    const modal = document.getElementById(id);
+    modal?.classList.remove('active');
     if (id === 'modal-confirm-delete') {
       this.cancelHold();
       this.activeDeleteCallback = null;
+    }
+    if (this._modalFocusStack && this._modalFocusStack.length > 0) {
+      const idx = this._modalFocusStack.findLastIndex(entry => entry.id === id);
+      if (idx !== -1) {
+        const [entry] = this._modalFocusStack.splice(idx, 1);
+        if (entry?.trigger && document.contains(entry.trigger)) {
+          entry.trigger.focus();
+        }
+      }
     }
   },
 
@@ -353,6 +431,19 @@ export const UI = {
     btn.addEventListener('pointerup', stopHold);
     btn.addEventListener('pointerleave', stopHold);
     btn.addEventListener('pointercancel', stopHold);
+
+    // Keyboard accessibility: hold Space or Enter to trigger delete
+    btn.addEventListener('keydown', (e) => {
+      if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+        startHold(e);
+      }
+    });
+    btn.addEventListener('keyup', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') {
+        stopHold();
+      }
+    });
+    btn.addEventListener('blur', stopHold);
   },
 
   cancelHold() {
@@ -371,7 +462,10 @@ export const UI = {
     if (progressEl) progressEl.style.width = '0%';
 
     const labelEl = document.getElementById('hold-delete-label');
-    if (labelEl) labelEl.textContent = 'Hold to Delete (2s)';
+    if (labelEl) {
+      const sec = Math.round((this.holdDuration || 10000) / 1000);
+      labelEl.textContent = `Hold to Delete (${sec}s)`;
+    }
   },
 
   toggleDropdown(buttonEl, event) {
