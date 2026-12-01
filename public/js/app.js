@@ -470,7 +470,7 @@ const App = {
         this.selectedDashboardMonth = currentSelected;
 
         // Build list: all unique months + ALL Time
-        const currentCalendarMonth = new Date().toISOString().slice(0, 7);
+        const currentCalendarMonth = this.getLocalISODate().slice(0, 7);
         const setMonths = new Set(available);
         setMonths.add(currentCalendarMonth);
         const sortedMonths = Array.from(setMonths).sort().reverse();
@@ -562,7 +562,7 @@ const App = {
                     <span class="badge badge-overdue" style="font-size:0.68rem; padding:1px 6px;">Overdue</span>
                   </div>
                   <div class="action-card-sub">
-                    ${b.property_name} • Due: ${b.due_date} • <strong title="${this.formatFullMoney(balance)}">Balance: ${this.formatMoney(balance, true)}</strong>
+                    ${b.property_name} • Due: ${this.formatDate(b.due_date)} • <strong title="${this.formatFullMoney(balance)}">Balance: ${this.formatMoney(balance, true)}</strong>
                   </div>
                 </div>
                 <div class="action-card-right">
@@ -700,7 +700,7 @@ const App = {
 
   // 1-Click Batch Monthly Bill Generator with EB Reading Entry Roll
   async openBatchBillsModal(month) {
-    const targetMonth = month || this.selectedDashboardMonth || new Date().toISOString().slice(0, 7);
+    const targetMonth = month || this.selectedDashboardMonth || this.getLocalISODate().slice(0, 7);
     const monthInput = document.getElementById('batch-billing-month');
     if (monthInput) {
       monthInput.value = targetMonth;
@@ -982,8 +982,8 @@ const App = {
       ];
       const rows = bills.map(b => [
         b.bill_number || '',
-        b.billing_month || '',
-        b.due_date || '',
+        this.formatMonth(b.billing_month) || b.billing_month || '',
+        this.formatDate(b.due_date, ''),
         b.tenant_name || '',
         b.tenant_phone || '',
         b.property_name || '',
@@ -1001,9 +1001,9 @@ const App = {
         b.paid_amount || 0,
         (b.total_amount - b.paid_amount) || 0,
         b.status || '',
-        b.created_at || ''
+        this.formatDate(b.created_at, '')
       ]);
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const dateStr = this.getLocalISODate();
       this.downloadCSV(`rentbills_collections_${dateStr}.csv`, headers, rows);
       this.toast(`Exported ${bills.length} rent bills successfully!`, 'success');
     } catch (err) {
@@ -1024,7 +1024,7 @@ const App = {
         'Amount', 'Paid To / Vendor', 'Payment Method', 'Notes'
       ];
       const rows = expenses.map(e => [
-        e.expense_date || '',
+        this.formatDate(e.expense_date, ''),
         e.property_name || 'All Properties',
         e.category || '',
         e.title || '',
@@ -1033,7 +1033,7 @@ const App = {
         e.payment_method || '',
         e.notes || ''
       ]);
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const dateStr = this.getLocalISODate();
       this.downloadCSV(`expenses_journal_${dateStr}.csv`, headers, rows);
       this.toast(`Exported ${expenses.length} expense entries successfully!`, 'success');
     } catch (err) {
@@ -1054,7 +1054,7 @@ const App = {
         'Property / Unit', 'Payment Method', 'Reference / Txn ID', 'Amount Received', 'Notes'
       ];
       const rows = payments.map(p => [
-        p.payment_date || '',
+        this.formatDate(p.payment_date, ''),
         p.id || '',
         p.bill_number || '',
         p.tenant_name || '',
@@ -1064,7 +1064,7 @@ const App = {
         p.amount || 0,
         p.notes || ''
       ]);
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const dateStr = this.getLocalISODate();
       this.downloadCSV(`payments_ledger_${dateStr}.csv`, headers, rows);
       this.toast(`Exported ${payments.length} payment records successfully!`, 'success');
     } catch (err) {
@@ -1091,7 +1091,7 @@ const App = {
         t.email || '',
         t.property_name || 'Unassigned',
         t.is_active ? 'ACTIVE' : 'PAST',
-        t.move_in_date || '',
+        this.formatDate(t.move_in_date, ''),
         t.security_deposit || 0,
         t.opening_arrear || 0,
         t.initial_elec_meter || 0,
@@ -1099,7 +1099,7 @@ const App = {
         t.total_paid || 0,
         t.total_due || 0
       ]);
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const dateStr = this.getLocalISODate();
       this.downloadCSV(`tenants_and_deposits_${dateStr}.csv`, headers, rows);
       this.toast(`Exported ${tenants.length} tenant profiles successfully!`, 'success');
     } catch (err) {
@@ -1111,8 +1111,11 @@ const App = {
 window.App = App;
 export default App;
 
-// Disable browser default right-click context menu
+// Disable default right-click menu on app chrome while preserving native menu on form inputs and selectable text
 document.addEventListener('contextmenu', (e) => {
+  if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  const selection = window.getSelection && window.getSelection().toString();
+  if (selection && selection.length > 0) return;
   e.preventDefault();
 });
 

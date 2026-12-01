@@ -15,7 +15,13 @@ export const UI = {
     this.activeTab = tabName;
     document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
     document.querySelectorAll('.bottom-nav .nav-item').forEach(item => {
-      item.classList.toggle('active', item.getAttribute('data-tab') === tabName);
+      const isActive = item.getAttribute('data-tab') === tabName;
+      item.classList.toggle('active', isActive);
+      if (isActive) {
+        item.setAttribute('aria-current', 'page');
+      } else {
+        item.removeAttribute('aria-current');
+      }
     });
 
     const activeView = document.getElementById(`view-${tabName}`);

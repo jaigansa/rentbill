@@ -229,7 +229,7 @@ export const Tenants = {
               type: guessedType,
               file_type: fileType,
               data: dataUrl,
-              uploaded_at: new Date().toISOString().split('T')[0]
+              uploaded_at: this.getLocalISODate()
             });
           } catch (err) {
             this.toast(`Failed to read file ${file.name}: ${err.message}`, 'error');
@@ -329,7 +329,7 @@ export const Tenants = {
     const dlBtn = document.getElementById('btn-doc-download');
 
     if (titleEl) titleEl.textContent = doc.name || 'Document Preview';
-    if (metaEl) metaEl.textContent = `Type: ${doc.type || 'Document'} • ${doc.uploaded_at ? 'Uploaded ' + doc.uploaded_at : ''}`;
+    if (metaEl) metaEl.textContent = `Type: ${doc.type || 'Document'} • ${doc.uploaded_at ? 'Uploaded ' + this.formatDate(doc.uploaded_at, '') : ''}`;
 
     const isPdf = doc.file_type === 'application/pdf' || doc.data.startsWith('data:application/pdf');
 
@@ -614,7 +614,7 @@ export const Tenants = {
             ` : ''}
             <div class="tenant-detail-item">
               <span class="detail-label">Move-in Date</span>
-              <span class="detail-val">${t.move_in_date || 'Not set'}</span>
+              <span class="detail-val">${this.formatDate(t.move_in_date, 'Not set')}</span>
             </div>
             <div class="tenant-detail-item">
               <span class="detail-label">Initial Elec Reading</span>
@@ -996,14 +996,14 @@ export const Tenants = {
     const tenantName = tenant ? (tenant.name || 'tenant').replace(/[^a-zA-Z0-9_-]/g, '_') : 'tenant';
     const headers = ['Date', 'Type', 'Description / Details', 'Debit (Billed)', 'Credit (Paid)', 'Balance Due'];
     const rows = entries.map(e => [
-      e.date || '',
+      this.formatDate(e.date, ''),
       e.type || '',
       e.description || '',
       e.debit || 0,
       e.credit || 0,
       e.balance || 0
     ]);
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = this.getLocalISODate();
     this.downloadCSV(`ledger_${tenantName}_${dateStr}.csv`, headers, rows);
     this.toast(`Exported ${entries.length} ledger records successfully!`, 'success');
   },
@@ -1028,9 +1028,7 @@ export const Tenants = {
     const totalPaid = ledger ? ledger.total_paid : 0;
     const currentBalance = ledger ? ledger.current_balance : 0;
 
-    const todayStr = new Date().toLocaleDateString('en-IN', {
-      day: '2-digit', month: 'short', year: 'numeric'
-    });
+    const todayStr = this.formatDate(this.getLocalISODate());
 
     let paymentInfoHtml = '';
     if (tenant.payment_upi || tenant.payment_bank_name) {
@@ -1060,7 +1058,7 @@ export const Tenants = {
 
         return `
           <tr>
-            <td style="font-weight:600; white-space:nowrap;">${e.date || '-'}</td>
+            <td style="font-weight:600; white-space:nowrap;">${this.formatDate(e.date, '-')}</td>
             <td>${typeBadge}</td>
             <td>${e.description || '-'}</td>
             <td class="num">${debitText}</td>
@@ -1076,7 +1074,7 @@ export const Tenants = {
         <div>
           <div class="prop-print-title">TENANT FINANCIAL STATEMENT</div>
           <div class="prop-print-subtitle">Tenant: <strong>${tenant.name || 'Tenant'}</strong> • Unit: <strong>${tenant.property_name || 'Unassigned'}</strong></div>
-          <div class="prop-print-meta">Phone: ${tenant.phone || 'N/A'} • Move-in: ${tenant.move_in_date || 'N/A'} • Deposit Held: ${curr}${(tenant.security_deposit || 0).toLocaleString('en-IN')}</div>
+          <div class="prop-print-meta">Phone: ${tenant.phone || 'N/A'} • Move-in: ${this.formatDate(tenant.move_in_date)} • Deposit Held: ${curr}${(tenant.security_deposit || 0).toLocaleString('en-IN')}</div>
         </div>
         <div style="text-align:right;">
           <div style="font-size:0.95rem; font-weight:800; color:#111827;">${window.APP_NAME || 'RentBill'}</div>
@@ -1332,7 +1330,7 @@ export const Tenants = {
           <div class="ledger-entry-header">
             <div class="ledger-entry-type-wrap">
               <span class="badge ${isPayment ? 'badge-paid' : 'badge-primary'}">${item.type}</span>
-              <span class="ledger-entry-date">${item.date || ''}</span>
+              <span class="ledger-entry-date">${this.formatDate(item.date, '')}</span>
             </div>
             <div class="card-dropdown">
               <button type="button" class="btn-card-more" onclick="App.toggleDropdown(this, event)" aria-label="Entry options">

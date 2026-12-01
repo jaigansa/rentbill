@@ -15,14 +15,21 @@ const Share = {
     return str;
   },
 
-  // Format date string into clean readable format (e.g. '2026-10-05' -> '05 Oct 2026')
-  formatDate(dateStr) {
-    if (!dateStr) return 'N/A';
+  // Format date string into unambiguous Day Month Year short text (e.g. '2026-10-05' -> '05 Oct 2026')
+  formatDate(dateStr, fallback = 'N/A') {
+    if (!dateStr) return fallback;
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    if (dateStr instanceof Date && !isNaN(dateStr.getTime())) {
+      const day = String(dateStr.getDate()).padStart(2, '0');
+      const month = monthNames[dateStr.getMonth()] || '';
+      const year = dateStr.getFullYear();
+      return `${day} ${month} ${year}`;
+    }
     const str = String(dateStr).trim();
-    const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!str) return fallback;
+    const match = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
     if (match) {
       const year = match[1];
-      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       const monthIdx = parseInt(match[2], 10) - 1;
       const month = monthNames[monthIdx] || match[2];
       const day = match[3];
@@ -146,7 +153,7 @@ const Share = {
     const currency = window.APP_CURRENCY || '₹';
     const numFmt = (n) => (typeof n === 'number' ? n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (n || '0.00'));
     const divider = '------------------------------------------';
-    const billDate = this.formatDate(bill.created_at || new Date().toISOString());
+    const billDate = this.formatDate(bill.created_at || new Date());
 
     const lines = [
       `RENT & UTILITY INVOICE`,
@@ -154,7 +161,7 @@ const Share = {
       `Invoice No:    #${bill.bill_number}`,
       `Bill Date:     ${billDate}`,
       `Rent For:      ${this.formatMonth(bill.billing_month)}`,
-      `Due Date:      ${bill.due_date || 'N/A'}`,
+      `Due Date:      ${this.formatDate(bill.due_date)}`,
       divider,
       `TENANT & PROPERTY:`,
       `Tenant Name:   ${bill.tenant_name}`,
@@ -270,8 +277,8 @@ const Share = {
   buildSmsRcsBillText(bill, isCompact = false) {
     const currency = window.APP_CURRENCY || '₹';
     const numFmt = (n) => (typeof n === 'number' ? n.toFixed(2) : (n || '0.00'));
-    const due = bill.due_date || '';
-    const billDate = this.formatDate(bill.created_at || new Date().toISOString());
+    const due = this.formatDate(bill.due_date);
+    const billDate = this.formatDate(bill.created_at || new Date());
     const balance = (bill.balance_amount !== undefined && bill.balance_amount !== null)
       ? bill.balance_amount
       : (bill.total_amount - (bill.paid_amount || 0));
@@ -483,6 +490,8 @@ const Share = {
     setViewMode('whatsapp');
 
     let fullText = initialText || this.buildBillText(bill);
+    const smsText = this.buildSmsRcsBillText(bill);
+    let hasCustomEdit = false;
 
     const updateStatsDisplay = (text) => {
       const stats = this.calculateTextStats(text);
@@ -510,6 +519,7 @@ const Share = {
     if (previewEl) {
       previewEl.oninput = () => {
         const val = previewEl.value;
+        hasCustomEdit = true;
         fullText = val;
         updateStatsDisplay(val);
         updateWhatsAppBubble(val);
@@ -519,13 +529,18 @@ const Share = {
     // Default to rich WhatsApp format
     updatePreview();
 
-    const cleanPhone = (bill.tenant_phone || '').replace(/[^0-9]/g, '');
+    let rawPhone = bill.tenant_phone || '';
+    if (!rawPhone && window.App && Array.isArray(window.App.tenants)) {
+      const t = window.App.tenants.find(item => item.id == bill.tenant_id);
+      if (t && t.phone) rawPhone = t.phone;
+    }
+    const cleanPhone = String(rawPhone).replace(/[^0-9]/g, '');
 
-    // Bind SMS / RCS channel button: sends clean SMS text
+    // Bind SMS / RCS channel button: sends clean SMS text (or edited text if modified)
     const btnSms = document.getElementById('btn-share-channel-sms');
     if (btnSms) {
       btnSms.onclick = () => {
-        const text = currentFormat === 'sms' && previewEl ? previewEl.value : smsText;
+        const text = hasCustomEdit && previewEl ? previewEl.value : smsText;
         this.sendSmsRcsDirect(cleanPhone, text);
       };
     }
@@ -534,7 +549,7 @@ const Share = {
     const btnWa = document.getElementById('btn-share-channel-wa');
     if (btnWa) {
       btnWa.onclick = () => {
-        const text = currentFormat === 'full' && previewEl ? previewEl.value : fullText;
+        const text = previewEl ? previewEl.value : fullText;
         this.sendWhatsAppDirect(cleanPhone, text);
       };
     }
@@ -547,7 +562,7 @@ const Share = {
         const subject = `Rent Bill for ${bill.property_name} - ${this.formatMonth(bill.billing_month)}`;
         let email = bill.tenant_email || '';
         if (!email && window.App && Array.isArray(window.App.tenants)) {
-          const t = window.App.tenants.find(item => item.id === bill.tenant_id);
+          const t = window.App.tenants.find(item => item.id == bill.tenant_id);
           if (t && t.email) email = t.email;
         }
         this.sendEmailDirect(email, subject, text);
@@ -558,7 +573,7 @@ const Share = {
     const btnCopy = document.getElementById('btn-share-channel-copy');
     if (btnCopy) {
       btnCopy.onclick = async () => {
-        const textToCopy = previewEl ? previewEl.value : (currentFormat === 'sms' ? smsText : fullText);
+        const textToCopy = previewEl ? previewEl.value : fullText;
         try {
           if (navigator.clipboard && window.isSecureContext) {
             await navigator.clipboard.writeText(textToCopy);
@@ -733,7 +748,7 @@ const Share = {
 
     ctx.fillStyle = '#64748b';
     ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(`Due Date: ${bill.due_date}`, width - 32, y + 18);
+    ctx.fillText(`Due Date: ${this.formatDate(bill.due_date)}`, width - 32, y + 18);
 
     // Section Divider
     y += 30;
@@ -1355,17 +1370,28 @@ const Share = {
   // Open native mobile SMS / RCS Messages app directly
   sendSmsRcsDirect(phone, text) {
     const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
-    const encoded = encodeURIComponent(text);
+    const encoded = encodeURIComponent(text || '');
     // iOS Messages prefers '&body=', Android prefers '?body='
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const isAndroid = /Android/i.test(navigator.userAgent);
     const sep = isIOS ? '&' : '?';
     const smsUrl = cleanPhone ? `sms:${cleanPhone}${sep}body=${encoded}` : `sms:${sep}body=${encoded}`;
-    window.location.href = smsUrl;
+
+    const a = document.createElement('a');
+    a.href = smsUrl;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+    if (!isIOS && !isAndroid && window.App && typeof window.App.toast === 'function') {
+      window.App.toast('Requested OS SMS app. On desktop without an SMS app, use Copy Text.', 'info');
+    }
   },
 
   // Open native Email client
   sendEmailDirect(email, subject, text) {
-    const mailto = `mailto:${email || ''}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+    const mailto = `mailto:${email || ''}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text || '')}`;
     window.location.href = mailto;
   },
 
@@ -1373,11 +1399,21 @@ const Share = {
   sendWhatsAppDirect(phone, text) {
     const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
     const phoneWithCountry = cleanPhone.length === 10 ? '91' + cleanPhone : cleanPhone;
-    const encoded = encodeURIComponent(text);
+    const encoded = encodeURIComponent(text || '');
     const url = phoneWithCountry
       ? `https://api.whatsapp.com/send?phone=${phoneWithCountry}&text=${encoded}`
       : `https://api.whatsapp.com/send?text=${encoded}`;
-    window.open(url, '_blank');
+    const win = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!win) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
   },
 
   // Format tenant ledger statement as clean text
@@ -1390,7 +1426,7 @@ const Share = {
       `Tenant: ${t.name}`,
       `Phone: ${t.phone || 'N/A'}`,
       `Property: ${t.property_name || 'N/A'}`,
-      `Statement Date: ${new Date().toLocaleDateString('en-IN')}`,
+      `Statement Date: ${this.formatDate(new Date())}`,
       `---------------------------------`,
       `Total Invoiced: ${curr}${ledger.total_billed.toFixed(2)}`,
       `Total Received: ${curr}${ledger.total_paid.toFixed(2)}`,
@@ -1400,10 +1436,11 @@ const Share = {
     ];
 
     (ledger.entries || []).forEach(e => {
+      const entryDate = this.formatDate(e.date, '');
       if (e.type === 'BILL') {
-        lines.push(`➤ [${e.date}] ${e.description} | Invoiced: ${curr}${e.debit.toFixed(2)} | Balance: ${curr}${e.running_balance.toFixed(2)}`);
+        lines.push(`➤ [${entryDate}] ${e.description} | Invoiced: ${curr}${e.debit.toFixed(2)} | Balance: ${curr}${e.running_balance.toFixed(2)}`);
       } else {
-        lines.push(`➤ [${e.date}] ${e.description} | Paid: ${curr}${e.credit.toFixed(2)} | Balance: ${curr}${e.running_balance.toFixed(2)}`);
+        lines.push(`➤ [${entryDate}] ${e.description} | Paid: ${curr}${e.credit.toFixed(2)} | Balance: ${curr}${e.running_balance.toFixed(2)}`);
       }
     });
 

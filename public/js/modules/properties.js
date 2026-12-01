@@ -384,7 +384,7 @@ export const Properties = {
             <div class="card-title">${ex.title}</div>
             <div class="card-subtitle">
               <span class="badge badge-date" style="font-size:0.7rem; padding:1px 6px;">${ex.category}</span>
-              • ${ex.expense_date} ${ex.paid_to ? '• Paid to: ' + ex.paid_to : ''}
+              • ${this.formatDate(ex.expense_date, '')} ${ex.paid_to ? '• Paid to: ' + ex.paid_to : ''}
             </div>
           </div>
           <div class="card-top-right">
@@ -483,7 +483,7 @@ export const Properties = {
     document.getElementById('expense-property-name').value = prop ? prop.name : `Property #${propertyId}`;
     document.getElementById('modal-expense-title').textContent = 'Add Property Expense';
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = this.getLocalISODate();
     const dateInput = document.getElementById('expense-date');
     if (dateInput) dateInput.value = today;
 
@@ -554,7 +554,7 @@ export const Properties = {
     const propName = prop ? (prop.name || 'property').replace(/[^a-zA-Z0-9_-]/g, '_') : 'property';
     const headers = ['Date', 'Category', 'Title', 'Amount', 'Paid To', 'Payment Method', 'Notes'];
     const rows = list.map(e => [
-      e.expense_date || '',
+      this.formatDate(e.expense_date, ''),
       e.category || '',
       e.title || '',
       e.amount || 0,
@@ -562,7 +562,7 @@ export const Properties = {
       e.payment_method || '',
       e.notes || ''
     ]);
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = this.getLocalISODate();
     this.downloadCSV(`expenses_${propName}_${dateStr}.csv`, headers, rows);
     this.toast(`Exported ${list.length} expenses successfully!`, 'success');
   },
@@ -604,7 +604,7 @@ export const Properties = {
     const netProfit = totalIncome - totalAllExpenses;
     const filteredTotal = filtered.reduce((sum, e) => sum + (e.amount || 0), 0);
 
-    const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const todayStr = this.formatDate(this.getLocalISODate());
 
     let filterDesc = [];
     if (month !== 'all') filterDesc.push(`Period: ${this.formatMonth(month)}`);
@@ -663,7 +663,7 @@ export const Properties = {
             </tr>
           ` : filtered.map(ex => `
             <tr>
-              <td style="font-weight:600; white-space:nowrap;">${ex.expense_date || '-'}</td>
+              <td style="font-weight:600; white-space:nowrap;">${this.formatDate(ex.expense_date, '-')}</td>
               <td>${ex.category || 'General'}</td>
               <td>
                 <div style="font-weight:600;">${ex.title}</div>

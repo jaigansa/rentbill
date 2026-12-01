@@ -54,7 +54,7 @@ export const Reminders = {
       if (bill.status === 'PAID') activeType = 'receipt';
       else if (bill.status === 'OVERDUE') activeType = 'overdue';
       else {
-        const today = new Date().toISOString().split('T')[0];
+        const today = this.getLocalISODate();
         if (bill.due_date === today) activeType = 'due_today';
       }
     }

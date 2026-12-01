@@ -320,7 +320,7 @@ export const Bills = {
         <div class="card-top">
           <div>
             <div class="card-title">${b.tenant_name} <span style="font-size:0.8rem; font-weight:normal; color:var(--text-muted);">(${b.property_name})</span></div>
-            <div class="card-subtitle">Bill #${b.bill_number} • ${this.formatMonth(b.billing_month)} • Due ${b.due_date}</div>
+            <div class="card-subtitle">Bill #${b.bill_number} • ${this.formatMonth(b.billing_month)} • Due ${this.formatDate(b.due_date)}</div>
           </div>
           <div class="card-top-right">
             <span class="badge ${badgeClass}">${b.status}</span>
@@ -496,7 +496,7 @@ export const Bills = {
         `;
       }
 
-      const issueDate = b.created_at ? (b.created_at.split('T')[0] || b.created_at.split(' ')[0]) : '';
+      const issueDate = this.formatDate(b.created_at);
       const statusBadge = `<span class="badge ${b.status === 'PAID' ? 'badge-paid' : (b.status === 'OVERDUE' ? 'badge-overdue' : 'badge-pending')}">${b.status}</span>`;
       const numFmt = (n) => (typeof n === 'number' ? n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (n || '0.00'));
 
@@ -505,12 +505,12 @@ export const Bills = {
           <div class="inv-brand-section">
             <div class="inv-title">RENT INVOICE / RECEIPT</div>
             <div class="inv-num">Invoice #: <strong>${b.bill_number}</strong></div>
-            <div class="inv-date">Bill Date: <strong>${issueDate || 'N/A'}</strong></div>
+            <div class="inv-date">Bill Date: <strong>${issueDate}</strong></div>
           </div>
           <div class="inv-meta-section">
             <div class="inv-badge-wrap">${statusBadge}</div>
             <div class="inv-period">Rent For: <strong>${this.formatMonth(b.billing_month)}</strong></div>
-            <div class="inv-due">Due Date: <strong>${b.due_date}</strong></div>
+            <div class="inv-due">Due Date: <strong>${this.formatDate(b.due_date)}</strong></div>
           </div>
         </div>
 
@@ -649,7 +649,7 @@ export const Bills = {
                 <tbody>
                   ${b.payments.map(p => `
                     <tr>
-                      <td style="white-space:nowrap; font-weight:600;">${p.payment_date || '-'}</td>
+                      <td style="white-space:nowrap; font-weight:600;">${this.formatDate(p.payment_date, '-')}</td>
                       <td><span class="badge badge-paid" style="font-size:0.68rem; padding:2px 6px;">${p.payment_method || 'Payment'}</span></td>
                       <td style="font-size:0.8rem; color:var(--text-muted);">
                         ${p.reference_no ? `<span class="mono-val" style="font-size:0.75rem; color:var(--text-main);">Ref: ${p.reference_no}</span> ` : ''}
@@ -728,7 +728,7 @@ export const Bills = {
 
         ${b.status !== 'PAID' ? `
           <div class="inv-pay-instruction" style="margin: 10px 0; padding: 10px 14px; background: rgba(59, 130, 246, 0.08); border-left: 3px solid var(--primary, #2563eb); border-radius: 6px; font-size: 0.85rem; color: var(--text);">
-            <strong>📌 Payment Note:</strong> Share payment screenshot once paid.
+            <strong><i data-lucide="pin" style="width:14px; height:14px; vertical-align:-2px; color:var(--primary);"></i> Payment Note:</strong> Share payment screenshot once paid.
           </div>
         ` : ''}
 

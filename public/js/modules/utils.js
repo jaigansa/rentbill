@@ -112,6 +112,34 @@ export const Utils = {
     })}`;
   },
 
+  formatDate(dateStr, fallback = 'N/A') {
+    if (typeof Share !== 'undefined' && typeof Share.formatDate === 'function') {
+      return Share.formatDate(dateStr, fallback);
+    }
+    if (!dateStr) return fallback;
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    if (dateStr instanceof Date && !isNaN(dateStr.getTime())) {
+      const day = String(dateStr.getDate()).padStart(2, '0');
+      const month = monthNames[dateStr.getMonth()] || '';
+      return `${day} ${month} ${dateStr.getFullYear()}`;
+    }
+    const str = String(dateStr).trim();
+    const match = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
+    if (match) {
+      const month = monthNames[parseInt(match[2], 10) - 1] || match[2];
+      return `${match[3]} ${month} ${match[1]}`;
+    }
+    return str || fallback;
+  },
+
+  getLocalISODate(date = new Date()) {
+    const d = date instanceof Date ? date : new Date(date);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  },
+
   formatMonth(monthStr) {
     if (typeof Share !== 'undefined' && Share.formatMonth) {
       return Share.formatMonth(monthStr);
@@ -130,9 +158,9 @@ export const Utils = {
 
   setupDateBadge() {
     const today = new Date();
-    const options = { month: 'short', day: 'numeric', year: 'numeric' };
+    const todayIso = this.getLocalISODate(today);
     const badge = document.getElementById('current-date-badge');
-    if (badge) badge.textContent = today.toLocaleDateString(undefined, options);
+    if (badge) badge.textContent = this.formatDate(todayIso);
 
     // Billing Month default: previous month (YYYY-MM)
     const prevMonthDate = new Date(today.getFullYear(), today.getMonth() - 1, 1);
@@ -153,10 +181,10 @@ export const Utils = {
     if (dueDateInput) dueDateInput.value = dueDateStr;
 
     const payDateInput = document.getElementById('pay-date');
-    if (payDateInput) payDateInput.value = today.toISOString().split('T')[0];
+    if (payDateInput) payDateInput.value = todayIso;
 
     const moveInInput = document.getElementById('tenant-move-in');
-    if (moveInInput) moveInInput.value = today.toISOString().split('T')[0];
+    if (moveInInput) moveInInput.value = todayIso;
   },
 
   // Client-side CSV/Excel spreadsheet generator with UTF-8 BOM

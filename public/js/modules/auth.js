@@ -19,9 +19,56 @@ export const Auth = {
       });
     });
 
-    // Physical keyboard listener for desktop & laptop users
+    // Accessible PIN input (supports password managers, paste, and screen readers)
+    const pinInput = document.getElementById('lock-pin-input');
+    if (pinInput) {
+      pinInput.addEventListener('input', () => {
+        if (!this.isAppLocked || this.isVerifyingPIN) return;
+        const sanitized = pinInput.value.replace(/\D/g, '').slice(0, 4);
+        if (pinInput.value !== sanitized) pinInput.value = sanitized;
+        this.enteredPIN = sanitized;
+        this.renderPinDots();
+        if (sanitized.length === 4) {
+          this.verifyPINSubmission();
+        }
+      });
+    }
+
+    // Physical keyboard & focus trap listener for desktop & laptop users
     window.addEventListener('keydown', (e) => {
       if (!this.isAppLocked) return;
+
+      if (e.key === 'Tab') {
+        const lockScreen = document.getElementById('app-lock-screen');
+        if (!lockScreen) return;
+        const focusable = Array.from(lockScreen.querySelectorAll(
+          'input:not([disabled]), button:not([disabled])'
+        )).filter(el => el.offsetParent !== null);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (!lockScreen.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+          return;
+        }
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+
+      if (document.activeElement && document.activeElement.id === 'lock-pin-input') {
+        if (e.key === 'Escape') {
+          this.handlePinKeypad('clear');
+        }
+        return;
+      }
+
       if (e.key >= '0' && e.key <= '9') {
         this.handlePinKeypad(e.key);
       } else if (e.key === 'Backspace') {
@@ -123,7 +170,13 @@ export const Auth = {
       sub.style.color = 'var(--text-muted)';
     }
     if (overlay) {
+      if (document.activeElement instanceof HTMLElement && !overlay.contains(document.activeElement)) {
+        this._preLockFocus = document.activeElement;
+      }
       overlay.style.display = 'flex';
+      requestAnimationFrame(() => {
+        document.getElementById('lock-pin-input')?.focus();
+      });
     }
     this.refreshIcons();
   },
@@ -131,10 +184,16 @@ export const Auth = {
   unlockApp() {
     this.isAppLocked = false;
     this.enteredPIN = '';
+    const pinInput = document.getElementById('lock-pin-input');
+    if (pinInput) pinInput.value = '';
     sessionStorage.setItem('rb_unlocked', 'true');
     const overlay = document.getElementById('app-lock-screen');
     if (overlay) {
       overlay.style.display = 'none';
+    }
+    if (this._preLockFocus && document.contains(this._preLockFocus)) {
+      this._preLockFocus.focus();
+      this._preLockFocus = null;
     }
   },
 
@@ -173,6 +232,10 @@ export const Auth = {
         dot.classList.remove('filled');
       }
     });
+    const pinInput = document.getElementById('lock-pin-input');
+    if (pinInput && pinInput.value !== this.enteredPIN) {
+      pinInput.value = this.enteredPIN;
+    }
   },
 
   async verifyPINSubmission() {

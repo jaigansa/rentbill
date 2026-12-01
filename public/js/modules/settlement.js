@@ -58,12 +58,12 @@ export const Settlement = {
       document.getElementById('vacant-prop-id').value = tenant.property_id || '';
 
       // Move-In and Move-Out Dates
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = this.getLocalISODate();
       const moveOutInput = document.getElementById('vacant-move-out-date');
       if (moveOutInput) moveOutInput.value = todayStr;
 
       const moveInDisp = document.getElementById('vacant-move-in-display');
-      if (moveInDisp) moveInDisp.value = tenant.move_in_date || 'Not recorded';
+      if (moveInDisp) moveInDisp.value = this.formatDate(tenant.move_in_date, 'Not recorded');
 
       this.updateTenancyDurationHint(tenant.move_in_date, todayStr);
 
@@ -316,7 +316,7 @@ export const Settlement = {
       unitType: prop.unit_type || 'Apartment',
       propertyAddress: prop.address || '',
       moveInDate: tenant.move_in_date || '',
-      moveOutDate: document.getElementById('vacant-move-out-date')?.value || new Date().toISOString().split('T')[0],
+      moveOutDate: document.getElementById('vacant-move-out-date')?.value || this.getLocalISODate(),
       tenancyDuration: document.getElementById('vacant-tenancy-duration-hint')?.innerText?.trim() || '',
       deposit: deposit,
       extraCredit: extraCredit,
@@ -409,7 +409,7 @@ export const Settlement = {
             total_amount: data.totalDebits || 0,
             paid_amount: data.deposit >= data.totalDebits ? data.totalDebits : data.deposit,
             status: data.netAmount >= 0 ? 'PAID' : 'PENDING',
-            notes: `Move-Out Vacant Settlement on ${data.moveOutDate}. Deposit: ₹${data.deposit.toFixed(2)}. ${settlementSummary}`
+            notes: `Move-Out Vacant Settlement on ${this.formatDate(data.moveOutDate)}. Deposit: ₹${data.deposit.toFixed(2)}. ${settlementSummary}`
           };
           await API.createBill(moveOutBillPayload);
         } catch (billErr) {
@@ -445,8 +445,8 @@ export const Settlement = {
       `----------------------------------------`,
       `*Resident:* ${calcData.tenantName}`,
       `*Property / Unit:* ${calcData.unitName}`,
-      calcData.moveInDate ? `*Move-In Date:* ${calcData.moveInDate}` : '',
-      `*Move-Out Date:* ${calcData.moveOutDate}`,
+      calcData.moveInDate ? `*Move-In Date:* ${this.formatDate(calcData.moveInDate)}` : '',
+      `*Move-Out Date:* ${this.formatDate(calcData.moveOutDate)}`,
       calcData.tenancyDuration ? `*Tenancy Period:* ${calcData.tenancyDuration}` : '',
       `----------------------------------------`,
       `*SECURITY DEPOSIT & CREDITS:*`,
@@ -517,7 +517,7 @@ export const Settlement = {
           <div class="vacant-print-brand">
             <div class="vacant-print-title">MOVE-OUT SETTLEMENT STATEMENT</div>
             <div class="vacant-print-subtitle">Final Tenancy Clearance &amp; Security Deposit Settlement</div>
-            <div class="vacant-print-meta">Settlement Date: <strong>${data.moveOutDate || new Date().toISOString().split('T')[0]}</strong> • Unit: <strong>${data.unitName}</strong></div>
+            <div class="vacant-print-meta">Settlement Date: <strong>${this.formatDate(data.moveOutDate || this.getLocalISODate())}</strong> • Unit: <strong>${data.unitName}</strong></div>
           </div>
           <div class="vacant-print-status">
             <span class="vacant-print-badge">
@@ -539,7 +539,7 @@ export const Settlement = {
             <div class="vacant-print-party-lbl">RESIDENT / TENANT DETAILS</div>
             <div class="vacant-print-party-name">${data.tenantName}</div>
             ${data.tenantPhone ? `<div class="vacant-print-party-sub">Phone: ${data.tenantPhone}</div>` : ''}
-            <div class="vacant-print-party-sub">Tenancy: ${data.moveInDate || '--'} to ${data.moveOutDate || '--'} ${data.tenancyDuration ? `(${data.tenancyDuration})` : ''}</div>
+            <div class="vacant-print-party-sub">Tenancy: ${this.formatDate(data.moveInDate, '--')} to ${this.formatDate(data.moveOutDate, '--')} ${data.tenancyDuration ? `(${data.tenancyDuration})` : ''}</div>
           </div>
         </div>
 
@@ -681,7 +681,7 @@ export const Settlement = {
         <!-- Footer Notice -->
         <div class="vacant-print-footer">
           <span>This is an official move-out settlement statement. Generated via RentBills.</span>
-          <span>Printed on ${new Date().toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' })}</span>
+          <span>Printed on ${this.formatDate(this.getLocalISODate())}</span>
         </div>
       </div>
     `;
