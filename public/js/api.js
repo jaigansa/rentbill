@@ -1,9 +1,52 @@
 // REST API Client for RentBill with Session Authentication
+// Robust request pipeline: auth headers, timeout, retry with backoff,
+// offline detection + request queue, in-flight dedup, and 401 auto-lock.
 const API = {
-  // Centralized request wrapper with Bearer token header, credentials, and 401 auto-lock
+  RETRY_MAX: 2,
+  RETRY_BASE_MS: 400,
+  TIMEOUT_MS: 15000,
+  OFFLINE_KEY: 'rb_offline_queue',
+  inFlight: new Map(),
+
+  // Persisted queue of failed mutations to retry when back online
+  getOfflineQueue() {
+    try {
+      return JSON.parse(localStorage.getItem(this.OFFLINE_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  },
+  setOfflineQueue(queue) {
+    try {
+      localStorage.setItem(this.OFFLINE_KEY, JSON.stringify(queue));
+    } catch {}
+  },
+
+  async flushOfflineQueue() {
+    const queue = this.getOfflineQueue();
+    if (!queue.length || !navigator.onLine) return;
+    const remaining = [];
+    for (const item of queue) {
+      try {
+        await this.fetchWithAuth(item.url, item.options);
+      } catch (err) {
+        remaining.push(item);
+      }
+    }
+    this.setOfflineQueue(remaining);
+  },
+
+  isMutation(options = {}) {
+    const m = (options.method || 'GET').toUpperCase();
+    return m !== 'GET' && m !== 'HEAD';
+  },
+
+  // Centralized request wrapper with Bearer token header, credentials,
+  // timeout, retry with exponential backoff, offline queueing, and 401 auto-lock.
   async fetchWithAuth(url, options = {}) {
     options = options || {};
     options.headers = options.headers || {};
+
     const token = localStorage.getItem('rentbill_session_token');
     if (token) {
       if (options.headers instanceof Headers) {
@@ -12,7 +55,6 @@ const API = {
         if (!options.headers['Authorization']) options.headers['Authorization'] = `Bearer ${token}`;
       }
     }
-    // Attach local GUI app security token if available
     const appToken = sessionStorage.getItem('rb_app_token');
     if (appToken) {
       if (options.headers instanceof Headers) {
@@ -21,22 +63,69 @@ const API = {
         if (!options.headers['X-RentBill-Token']) options.headers['X-RentBill-Token'] = appToken;
       }
     }
-    // Ensure cookies are included
     if (!options.credentials) {
       options.credentials = 'same-origin';
     }
 
-    const res = await fetch(url, options);
-
-    if (res.status === 401 && !url.includes('/api/auth/status') && !url.includes('/api/auth/verify')) {
-      localStorage.removeItem('rentbill_session_token');
-      sessionStorage.removeItem('rb_unlocked');
-      if (window.App && typeof window.App.lockApp === 'function') {
-        window.App.isPINEnabled = true;
-        window.App.lockApp();
-      }
+    const key = `${(options.method || 'GET')}:${url}`;
+    if (this.inFlight.has(key)) {
+      return this.inFlight.get(key);
     }
-    return res;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
+    options.signal = controller.signal;
+
+    const attempt = async (tryNum) => {
+      let res;
+      try {
+        res = await fetch(url, options);
+      } catch (err) {
+        clearTimeout(timeoutId);
+        if (err.name === 'AbortError') {
+          const e = new Error('Request timed out');
+          e.code = 'TIMEOUT';
+          throw e;
+        }
+        if (!navigator.onLine && this.isMutation(options)) {
+          const queue = this.getOfflineQueue();
+          queue.push({ url, options: { method: options.method, headers: options.headers, body: options.body }, ts: Date.now() });
+          this.setOfflineQueue(queue);
+          const e = new Error('You are offline. This change is queued and will sync when you reconnect.');
+          e.code = 'OFFLINE';
+          throw e;
+        }
+        if (tryNum < this.RETRY_MAX) {
+          await new Promise((r) => setTimeout(r, this.RETRY_BASE_MS * Math.pow(2, tryNum)));
+          return attempt(tryNum + 1);
+        }
+        const e = new Error('Network error: unable to reach RentBill server');
+        e.code = 'NETWORK';
+        throw e;
+      }
+      clearTimeout(timeoutId);
+
+      if (res.status === 401 && !url.includes('/api/auth/status') && !url.includes('/api/auth/verify')) {
+        localStorage.removeItem('rentbill_session_token');
+        sessionStorage.removeItem('rb_unlocked');
+        if (window.App && typeof window.App.lockApp === 'function') {
+          window.App.isPINEnabled = true;
+          window.App.lockApp();
+        }
+      }
+
+      if ((res.status >= 500 || res.status === 429) && tryNum < this.RETRY_MAX) {
+        await new Promise((r) => setTimeout(r, this.RETRY_BASE_MS * Math.pow(2, tryNum)));
+        return attempt(tryNum + 1);
+      }
+
+      return res;
+    };
+
+    const promise = attempt(0);
+    this.inFlight.set(key, promise);
+    promise.finally(() => this.inFlight.delete(key));
+    return promise;
   },
 
   async getNetworkInfo() {
@@ -396,5 +485,26 @@ const API = {
       localStorage.removeItem('rentbill_session_token');
       sessionStorage.removeItem('rb_unlocked');
     }
+  },
+
+  getOfflineCount() {
+    return this.getOfflineQueue().length;
+  },
+
+  // Wire up online/offline listeners to retry queued mutations on reconnect.
+  initOfflineSync() {
+    if (typeof window === 'undefined') return;
+    const onOnline = () => this.flushOfflineQueue();
+    window.addEventListener('online', onOnline, { passive: true });
+    window.addEventListener('offline', () => {
+      // Surface offline state so callers can show a banner
+      if (window.App && typeof window.App.setOffline === 'function') {
+        window.App.setOffline(true);
+      }
+    }, { passive: true });
+    // Attempt a flush immediately in case we load already-online with stale queue
+    this.flushOfflineQueue();
   }
 };
+
+API.initOfflineSync();

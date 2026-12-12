@@ -1045,13 +1045,13 @@ export const Tenants = {
 
     let rowsHtml = '';
     if (entries.length === 0) {
-      rowsHtml = `<tr><td colspan="6" style="text-align:center; padding:16px; color:#6b7280;">No passbook ledger records found.</td></tr>`;
+      rowsHtml = `<tr><td colspan="6" style="text-align:center; padding:16px; color:#64748b;">No passbook ledger records found.</td></tr>`;
     } else {
       rowsHtml = entries.map(e => {
         const isBill = e.type === 'BILL';
         const typeBadge = isBill
-          ? `<span style="font-weight:700; color:#1e40af;">BILL</span>`
-          : `<span style="font-weight:700; color:#15803d;">PAYMENT</span>`;
+          ? `<span style="font-weight:700; color:#2563eb;">BILL</span>`
+          : `<span style="font-weight:700; color:#059669;">PAYMENT</span>`;
         const debitText = e.debit > 0 ? `${curr}${Number(e.debit).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
         const creditText = e.credit > 0 ? `${curr}${Number(e.credit).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—';
         const balText = `${curr}${Number(e.balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -1062,7 +1062,7 @@ export const Tenants = {
             <td>${typeBadge}</td>
             <td>${e.description || '-'}</td>
             <td class="num">${debitText}</td>
-            <td class="num" style="color:#15803d; font-weight:600;">${creditText}</td>
+            <td class="num" style="color:#059669; font-weight:600;">${creditText}</td>
             <td class="num" style="font-weight:700;">${balText}</td>
           </tr>
         `;
@@ -1077,8 +1077,8 @@ export const Tenants = {
           <div class="prop-print-meta">Phone: ${tenant.phone || 'N/A'} • Move-in: ${this.formatDate(tenant.move_in_date)} • Deposit Held: ${curr}${(tenant.security_deposit || 0).toLocaleString('en-IN')}</div>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:0.95rem; font-weight:800; color:#111827;">${window.APP_NAME || 'RentBill'}</div>
-          <div style="font-size:0.75rem; color:#6b7280; margin-top:2px;">Statement Date: ${todayStr}</div>
+          <div style="font-size:0.95rem; font-weight:800; color:#1e293b;">${window.APP_NAME || 'RentBill'}</div>
+          <div style="font-size:0.75rem; color:#64748b; margin-top:2px;">Statement Date: ${todayStr}</div>
         </div>
       </div>
 
@@ -1089,11 +1089,11 @@ export const Tenants = {
         </div>
         <div class="prop-print-summary-col">
           <div class="prop-print-summary-lbl">Total Paid</div>
-          <div class="prop-print-summary-val" style="color:#15803d;">${curr}${Number(totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+          <div class="prop-print-summary-val" style="color:#059669;">${curr}${Number(totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
         </div>
         <div class="prop-print-summary-col">
           <div class="prop-print-summary-lbl">Current Balance Due</div>
-          <div class="prop-print-summary-val" style="color:${currentBalance > 0 ? '#b91c1c' : '#15803d'};">
+          <div class="prop-print-summary-val" style="color:${currentBalance > 0 ? '#dc2626' : '#059669'};">
             ${curr}${Number(currentBalance).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
         </div>
@@ -1117,7 +1117,7 @@ export const Tenants = {
         </tbody>
       </table>
 
-      <div style="margin-top:16px; font-size:0.72rem; color:#6b7280; display:flex; justify-content:space-between; border-top:1px dashed #d1d5db; padding-top:8px;">
+      <div style="margin-top:16px; font-size:0.72rem; color:#64748b; display:flex; justify-content:space-between; border-top:1px dashed #e2e8f0; padding-top:8px;">
         <span>Certified Tenant Financial Statement Passbook • ${tenant.name || 'Tenant'}</span>
         <span>Generated via RentBill</span>
       </div>

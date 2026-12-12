@@ -620,9 +620,9 @@ export const Properties = {
           <div class="prop-print-meta">Filter Criteria: <strong>${filterDesc.join(' | ')}</strong></div>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:0.75rem; text-transform:uppercase; color:#6b7280; font-weight:700;">Statement Date</div>
-          <div style="font-size:0.9rem; font-weight:700; color:#111827;">${todayStr}</div>
-          <div style="font-size:0.75rem; color:#6b7280; margin-top:2px;">RentBill Financial Engine</div>
+          <div style="font-size:0.75rem; text-transform:uppercase; color:#64748b; font-weight:700;">Statement Date</div>
+          <div style="font-size:0.9rem; font-weight:700; color:#1e293b;">${todayStr}</div>
+          <div style="font-size:0.75rem; color:#64748b; margin-top:2px;">RentBill Financial Engine</div>
         </div>
       </div>
 
@@ -659,7 +659,7 @@ export const Properties = {
         <tbody>
           ${filtered.length === 0 ? `
             <tr>
-              <td colspan="6" style="text-align:center; padding:16px; color:#6b7280;">No expenses matching the criteria.</td>
+              <td colspan="6" style="text-align:center; padding:16px; color:#64748b;">No expenses matching the criteria.</td>
             </tr>
           ` : filtered.map(ex => `
             <tr>
@@ -667,7 +667,7 @@ export const Properties = {
               <td>${ex.category || 'General'}</td>
               <td>
                 <div style="font-weight:600;">${ex.title}</div>
-                ${ex.notes ? `<div style="font-size:0.72rem; color:#6b7280;">Note: ${ex.notes}</div>` : ''}
+                ${ex.notes ? `<div style="font-size:0.72rem; color:#64748b;">Note: ${ex.notes}</div>` : ''}
               </td>
               <td>${ex.paid_to || '-'}</td>
               <td>${ex.payment_method || 'Cash'}</td>
@@ -685,7 +685,7 @@ export const Properties = {
         </tbody>
       </table>
 
-      <div style="margin-top:16px; font-size:0.72rem; color:#6b7280; display:flex; justify-content:space-between; border-top:1px dashed #d1d5db; padding-top:8px;">
+      <div style="margin-top:16px; font-size:0.72rem; color:#64748b; display:flex; justify-content:space-between; border-top:1px dashed #e2e8f0; padding-top:8px;">
         <span>Certified Property Maintenance &amp; Expense Record • ${prop.name || 'Property'}</span>
         <span>Generated via RentBill</span>
       </div>

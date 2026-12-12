@@ -1,14 +1,50 @@
 package api
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
+	"time"
 )
+
+var reqIDCounter int64
+
+// recoveryMiddleware prevents a handler panic from crashing the whole server,
+// returning a 500 instead and logging the stack for debugging.
+func recoveryMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("PANIC recovered: %v", rec)
+				http.Error(w, `{"error":"Internal server error"}`, http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requestIDMiddleware assigns a unique X-Request-ID to every request for traceability.
+func requestIDMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get("X-Request-ID")
+		if id == "" {
+			b := make([]byte, 8)
+			_, _ = rand.Read(b)
+			id = fmt.Sprintf("%x-%d", b, atomic.AddInt64(&reqIDCounter, 1))
+		}
+		w.Header().Set("X-Request-ID", id)
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		log.Printf("req=%s method=%s path=%s duration=%s", id, r.Method, r.URL.Path, time.Since(start))
+	})
+}
 
 // AuthMiddleware enforces 4-digit PIN authentication on protected API endpoints when PIN is enabled
 func (s *Server) AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
@@ -33,6 +69,7 @@ func (s *Server) AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 
 // SecurityMiddleware defends against CSRF, DNS rebinding, and unauthorized localhost probing
 func (s *Server) SecurityMiddleware(next http.Handler) http.Handler {
+	inner := recoveryMiddleware(requestIDMiddleware(next))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 1. Mandatory Security Headers on all responses
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -93,7 +130,7 @@ func (s *Server) SecurityMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Pragma", "no-cache")
 		}
 
-		next.ServeHTTP(w, r)
+		inner.ServeHTTP(w, r)
 	})
 }
 

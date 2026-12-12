@@ -581,9 +581,9 @@ export const Bills = {
             ` : ''}
             ${b.discount_amount > 0 ? `
               <tr class="inv-row-discount">
-                <td><strong style="color:var(--success, #16a34a);"><i data-lucide="tag" style="width:13px; height:13px; vertical-align:-2px;"></i> Discount</strong></td>
+                <td><strong style="color:var(--success, #059669);"><i data-lucide="tag" style="width:13px; height:13px; vertical-align:-2px;"></i> Discount</strong></td>
                 <td>${b.discount_reason || 'Concession'}</td>
-                <td class="num" style="color:var(--success, #16a34a); font-weight:700;">-${curr}${numFmt(b.discount_amount)}</td>
+                <td class="num" style="color:var(--success, #059669); font-weight:700;">-${curr}${numFmt(b.discount_amount)}</td>
               </tr>
             ` : ''}
             ${b.previous_balance > 0 ? `
@@ -602,7 +602,7 @@ export const Bills = {
             ${b.paid_amount > 0 ? `
               <tr class="inv-paid-row">
                 <td colspan="2">Amount Paid</td>
-                <td class="num" style="color:var(--success, #16a34a); font-weight:600;">${curr}${numFmt(b.paid_amount)}</td>
+                <td class="num" style="color:var(--success, #059669); font-weight:600;">${curr}${numFmt(b.paid_amount)}</td>
               </tr>
               <tr class="inv-balance-row">
                 <td colspan="2"><strong>Outstanding Balance Due</strong></td>
@@ -727,7 +727,7 @@ export const Bills = {
         ` : ''}
 
         ${b.status !== 'PAID' ? `
-          <div class="inv-pay-instruction" style="margin: 10px 0; padding: 10px 14px; background: rgba(59, 130, 246, 0.08); border-left: 3px solid var(--primary, #2563eb); border-radius: 6px; font-size: 0.85rem; color: var(--text);">
+          <div class="inv-pay-instruction" style="margin: 10px 0; padding: 10px 14px; background: rgba(37, 99, 235, 0.08); border-left: 3px solid var(--primary, #2563eb); border-radius: 6px; font-size: 0.85rem; color: var(--text);">
             <strong><i data-lucide="pin" style="width:14px; height:14px; vertical-align:-2px; color:var(--primary);"></i> Payment Note:</strong> Share payment screenshot once paid.
           </div>
         ` : ''}

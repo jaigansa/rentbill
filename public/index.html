@@ -24,25 +24,12 @@
           window.history.replaceState({}, document.title, window.location.pathname);
         }
       } catch (e) {}
-
-      try {
-        const saved = localStorage.getItem('rb_theme') || 'system';
-        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const isDark = saved === 'dark' || (saved === 'system' && prefersDark);
-        if (isDark) {
-          document.documentElement.setAttribute('data-theme', 'dark');
-          const meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', '#090d16');
-        } else {
-          document.documentElement.setAttribute('data-theme', 'light');
-          const meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', '#2563eb');
-        }
-      } catch (e) {}
     })();
   </script>
 </head>
 <body>
+
+  <a class="skip-link" href="#main-content">Skip to main content</a>
 
   <!-- Top App Bar -->
   <header class="top-nav">
@@ -52,6 +39,22 @@
         <h1>RentBill</h1>
       </div>
     </div>
+
+    <nav class="main-nav" aria-label="Primary navigation">
+      <button type="button" class="main-nav-item active" data-tab="dashboard" aria-current="page">
+        <i data-lucide="layout-dashboard"></i>
+        <span>Dashboard</span>
+      </button>
+      <button type="button" class="main-nav-item" data-tab="tenants">
+        <i data-lucide="users"></i>
+        <span>Tenants</span>
+      </button>
+      <button type="button" class="main-nav-item" data-tab="properties">
+        <i data-lucide="building"></i>
+        <span>Properties</span>
+      </button>
+    </nav>
+
     <div class="top-actions">
       <button class="icon-btn" id="btn-lan-share" title="Connect Phone (Wi-Fi)" aria-label="Connect Phone">
         <i data-lucide="smartphone"></i>
@@ -59,17 +62,21 @@
       <button class="icon-btn" id="btn-lock-app" title="Lock App Now" aria-label="Lock App" style="display:none;">
         <i data-lucide="lock"></i>
       </button>
-      <button class="icon-btn" id="btn-toggle-theme" title="Toggle Theme" aria-label="Toggle Theme">
-        <i data-lucide="moon" id="theme-toggle-icon"></i>
-      </button>
       <button class="icon-btn" id="btn-open-settings" title="Settings" aria-label="Settings">
         <i data-lucide="settings"></i>
       </button>
     </div>
   </header>
 
+  <!-- Offline connectivity banner (shown only when offline) -->
+  <div id="offline-banner" class="offline-banner" style="display:none;">
+    <span class="offline-icon">⚠</span>
+    <span class="offline-msg">You're offline — changes are queued and will sync when you reconnect<span class="offline-count"></span></span>
+    <button class="offline-dismiss" aria-label="Dismiss offline banner">&times;</button>
+  </div>
+
   <!-- Main Content Container with Tabs -->
-  <main class="app-content">
+  <main class="app-content" id="main-content" tabindex="-1">
     
     <!-- Tab 1: Dashboard View -->
     <section id="view-dashboard" class="tab-view active">
@@ -209,7 +216,7 @@
       <div class="search-filter-card">
         <div class="search-input-box">
           <i data-lucide="search" class="search-icon"></i>
-          <input type="text" id="tenant-search-input" placeholder="Search by name, unit, phone..." aria-label="Search tenants" autocomplete="off">
+          <input type="text" id="tenant-search-input" placeholder="Search by name, unit, phone…" aria-label="Search tenants" name="tenant_search" autocomplete="off" spellcheck="false">
           <button type="button" id="tenant-search-clear" class="btn-search-clear" style="display:none;" title="Clear search" aria-label="Clear tenant search">&times;</button>
         </div>
         <div class="dash-month-bar">
@@ -245,7 +252,7 @@
       <div class="search-filter-card">
         <div class="search-input-box">
           <i data-lucide="search" class="search-icon"></i>
-          <input type="text" id="property-search-input" placeholder="Search by property name, address, type..." aria-label="Search properties" autocomplete="off">
+          <input type="text" id="property-search-input" placeholder="Search by property name, address, type…" aria-label="Search properties" name="property_search" autocomplete="off" spellcheck="false">
           <button type="button" id="property-search-clear" class="btn-search-clear" style="display:none;" title="Clear search" aria-label="Clear property search">&times;</button>
         </div>
         <div class="dash-month-bar">
@@ -267,21 +274,6 @@
 
   </main>
 
-  <!-- Bottom Navigation Bar (Mobile Native App Look) -->
-  <nav class="bottom-nav" aria-label="Primary navigation">
-    <button class="nav-item active" data-tab="dashboard" aria-current="page">
-      <span class="nav-icon"><i data-lucide="layout-dashboard"></i></span>
-      <span class="nav-label">Dashboard</span>
-    </button>
-    <button class="nav-item" data-tab="tenants">
-      <span class="nav-icon"><i data-lucide="users"></i></span>
-      <span class="nav-label">Tenants</span>
-    </button>
-    <button class="nav-item" data-tab="properties">
-      <span class="nav-icon"><i data-lucide="building"></i></span>
-      <span class="nav-label">Properties</span>
-    </button>
-  </nav>
 
   <!-- ================= MODALS ================= -->
 
@@ -290,13 +282,13 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <h3 id="modal-property-title">Add Property / Unit</h3>
-        <button class="modal-close" data-close="modal-property">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-property">&times;</button>
       </div>
       <form id="form-property">
         <input type="hidden" id="prop-id">
         <div class="form-group">
           <label for="prop-name">Property Name *</label>
-          <input type="text" id="prop-name" placeholder="Flat 302, Green Villa" required>
+          <input type="text" id="prop-name" name="property_name" autocomplete="off" placeholder="Flat 302, Green Villa" required>
         </div>
         <div class="form-group">
           <label for="prop-type">Unit Type</label>
@@ -309,16 +301,16 @@
         </div>
         <div class="form-group">
           <label for="prop-address">Address</label>
-          <input type="text" id="prop-address" placeholder="MG Road, ...">
+          <input type="text" id="prop-address" placeholder="MG Road…" autocomplete="street-address" name="property_address">
         </div>
         <div class="form-row">
           <div class="form-group">
             <label for="prop-rent">Rent (₹)</label>
-            <input type="number" id="prop-rent" step="any" min="0" placeholder="10000">
+            <input type="number" id="prop-rent" name="property_rent" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="10000">
           </div>
           <div class="form-group">
             <label for="prop-elec-rate">Elec Rate (₹/unit)</label>
-            <input type="number" id="prop-elec-rate" step="any" min="0" placeholder="9.50">
+            <input type="number" id="prop-elec-rate" name="property_elec_rate" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="9.50">
           </div>
         </div>
 
@@ -333,15 +325,15 @@
         <div class="form-row">
           <div class="form-group" id="group-prop-water-fixed">
             <label for="prop-water">Water Charge (₹)</label>
-            <input type="number" id="prop-water" step="any" min="0" placeholder="200">
+            <input type="number" id="prop-water" name="property_water_charge" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="200">
           </div>
           <div class="form-group" id="group-prop-water-meter" style="display:none;">
             <label for="prop-water-rate">Rate (₹/unit)</label>
-            <input type="number" id="prop-water-rate" step="any" min="0" placeholder="15.00">
+            <input type="number" id="prop-water-rate" name="property_water_rate" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="15.00">
           </div>
           <div class="form-group">
             <label for="prop-maint">Maintenance (₹)</label>
-            <input type="number" id="prop-maint" step="any" min="0" placeholder="500">
+            <input type="number" id="prop-maint" name="property_maintenance" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="500">
           </div>
         </div>
         <div class="modal-footer">
@@ -357,7 +349,7 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <h3 id="modal-tenant-title">Add Tenant</h3>
-        <button class="modal-close" data-close="modal-tenant">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-tenant">&times;</button>
       </div>
       <form id="form-tenant">
         <input type="hidden" id="tenant-id">
@@ -387,16 +379,16 @@
 
         <div class="form-group">
           <label for="tenant-name">Name *</label>
-          <input type="text" id="tenant-name" placeholder="Rahul Sharma" required>
+          <input type="text" id="tenant-name" name="tenant_name" autocomplete="name" placeholder="Rahul Sharma" required>
         </div>
         <div class="form-group">
           <label for="tenant-phone">Phone Number *</label>
-          <input type="tel" id="tenant-phone" placeholder="9876543210" required>
+          <input type="tel" id="tenant-phone" name="tenant_phone" autocomplete="tel" inputmode="tel" spellcheck="false" placeholder="9876543210" required>
           <small id="hint-tenant-phone" class="form-inline-feedback" style="display:none;"></small>
         </div>
         <div class="form-group">
           <label for="tenant-email">Email</label>
-          <input type="email" id="tenant-email" placeholder="rahul@example.com">
+          <input type="email" id="tenant-email" name="tenant_email" autocomplete="email" spellcheck="false" placeholder="rahul@example.com">
         </div>
         <div class="form-group" style="margin-bottom: 14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
@@ -418,11 +410,11 @@
         <div class="form-row">
           <div class="form-group">
             <label for="tenant-deposit">Deposit (₹)</label>
-            <input type="number" id="tenant-deposit" step="any" min="0" placeholder="20000">
+            <input type="number" id="tenant-deposit" name="tenant_deposit" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="20000">
           </div>
           <div class="form-group">
             <label for="tenant-opening-arrear">Opening Arrear (₹)</label>
-            <input type="number" id="tenant-opening-arrear" step="any" min="0" placeholder="0.00">
+            <input type="number" id="tenant-opening-arrear" name="tenant_opening_arrear" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="0.00">
             <small style="font-size:0.72rem; color:var(--text-muted); display:block; margin-top:2px;">
                 Unpaid dues carried to first bill.
             </small>
@@ -432,7 +424,7 @@
         <div class="form-row">
           <div class="form-group">
             <label for="tenant-move-in">Move-in</label>
-            <input type="date" id="tenant-move-in">
+            <input type="date" id="tenant-move-in" name="tenant_move_in" autocomplete="off">
           </div>
           <div class="form-group" id="group-tenant-status">
             <label for="tenant-is-active">Status</label>
@@ -458,11 +450,11 @@
           <div class="form-row">
             <div class="form-group">
               <label for="tenant-init-elec">Elec Meter</label>
-              <input type="number" id="tenant-init-elec" step="any" min="0" placeholder="0.0">
+              <input type="number" id="tenant-init-elec" name="tenant_init_elec" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="0.0">
             </div>
             <div class="form-group">
               <label for="tenant-init-water">Water Meter</label>
-              <input type="number" id="tenant-init-water" step="any" min="0" placeholder="0.0">
+              <input type="number" id="tenant-init-water" name="tenant_init_water" autocomplete="off" inputmode="decimal" step="any" min="0" placeholder="0.0">
             </div>
           </div>
         </div>
@@ -488,25 +480,25 @@
                 <label for="tenant-payment-upi">
                   <i data-lucide="qr-code"></i> UPI ID
                 </label>
-                <input type="text" id="tenant-payment-upi" placeholder="landlord@upi">
+                <input type="text" id="tenant-payment-upi" name="tenant_payment_upi" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="landlord@upi">
               </div>
               <div class="form-group">
                 <label for="tenant-payment-bank-name">
                   <i data-lucide="building"></i> Bank
                 </label>
-                <input type="text" id="tenant-payment-bank-name" placeholder="HDFC Bank">
+                <input type="text" id="tenant-payment-bank-name" name="tenant_payment_bank_name" autocomplete="off" spellcheck="false" placeholder="HDFC Bank">
               </div>
               <div class="form-group">
                 <label for="tenant-payment-account-no">
                   <i data-lucide="hash"></i> Account No
                 </label>
-                <input type="text" id="tenant-payment-account-no" placeholder="123456789012" inputmode="numeric">
+                <input type="text" id="tenant-payment-account-no" name="tenant_payment_account_no" autocomplete="off" spellcheck="false" inputmode="numeric" placeholder="123456789012">
               </div>
               <div class="form-group">
                 <label for="tenant-payment-ifsc">
                   <i data-lucide="shield-check"></i> IFSC Code
                 </label>
-                <input type="text" id="tenant-payment-ifsc" placeholder="SBIN0001234" style="text-transform:uppercase;">
+                <input type="text" id="tenant-payment-ifsc" name="tenant_payment_ifsc" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="SBIN0001234" style="text-transform:uppercase;">
               </div>
             </div>
           </div>
@@ -544,7 +536,7 @@
           <h3 id="doc-preview-title" style="margin-bottom:2px;">Document Preview</h3>
           <span id="doc-preview-meta" style="font-size:0.8rem; color:var(--text-muted);"></span>
         </div>
-        <button class="modal-close" data-close="modal-doc-preview">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-doc-preview">&times;</button>
       </div>
       <div class="modal-body" style="padding:16px; min-height:420px; display:flex; flex-direction:column; align-items:center; justify-content:center;">
         <iframe id="doc-preview-frame" style="width:100%; height:540px; border:1px solid var(--border); border-radius:var(--radius-sm); display:none;"></iframe>
@@ -594,7 +586,7 @@
             </div>
           </div>
         </div>
-        <button class="modal-close" data-close="modal-vacant-calculation">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-vacant-calculation">&times;</button>
       </div>
 
       <div class="vacant-calc-body no-print" style="padding-top:10px;">
@@ -842,7 +834,7 @@
           <h3 id="modal-ledger-tenant-name" style="margin-bottom:2px;">Tenant Bills</h3>
           <span id="modal-ledger-unit-info" style="font-size:0.8rem; color:var(--text-muted);"></span>
         </div>
-        <button class="modal-close" data-close="modal-ledger">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-ledger">&times;</button>
       </div>
 
       <!-- Ledger Summary Cards -->
@@ -915,7 +907,7 @@
           <h3 id="modal-property-expenses-title" style="margin-bottom:2px;">Property Expenses</h3>
           <span id="modal-property-expenses-sub" style="font-size:0.8rem; color:var(--text-muted);">Maintenance & Repair Costs</span>
         </div>
-        <button class="modal-close" data-close="modal-property-expenses">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-property-expenses">&times;</button>
       </div>
 
       <!-- Property Financial Summary Grid -->
@@ -949,7 +941,7 @@
       <div class="expense-filter-bar no-print">
         <div class="search-input-box expense-search-box">
           <i data-lucide="search" class="search-icon"></i>
-          <input type="text" id="expense-search-input" placeholder="Search title, paid to, notes..." aria-label="Search expenses" autocomplete="off">
+          <input type="text" id="expense-search-input" placeholder="Search title, paid to, notes…" aria-label="Search expenses" name="expense_search" autocomplete="off" spellcheck="false">
           <button type="button" id="expense-search-clear" class="btn-search-clear" style="display:none;" title="Clear search" aria-label="Clear expense search">&times;</button>
         </div>
         <div class="expense-filter-dropdowns">
@@ -1004,7 +996,7 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <h3 id="modal-expense-title">Add Property Expense</h3>
-        <button class="modal-close" data-close="modal-expense">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-expense">&times;</button>
       </div>
       <form id="form-expense">
         <input type="hidden" id="expense-id">
@@ -1081,7 +1073,7 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <h3 id="modal-bill-title">Generate Rent & Utility Bill</h3>
-        <button class="modal-close" data-close="modal-bill">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-bill">&times;</button>
       </div>
       <form id="form-bill">
         <input type="hidden" id="bill-id">
@@ -1226,7 +1218,7 @@
 
         <div class="form-row">
           <div class="form-group">
-            <label for="bill-discount" style="color:var(--success, #16a34a); font-weight:600;">
+            <label for="bill-discount" style="color:var(--success, #059669); font-weight:600;">
               <i data-lucide="tag" style="width:13px; height:13px; vertical-align:-2px;"></i> Discount (₹)
             </label>
             <input type="number" id="bill-discount" step="any" min="0" value="0" placeholder="0">
@@ -1278,13 +1270,13 @@
           </div>
           <span style="font-size:0.78rem; color:var(--text-muted);">Enter meter readings for all tenants &amp; generate monthly bills in one shot</span>
         </div>
-        <button class="modal-close" data-close="modal-batch-bills">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-batch-bills">&times;</button>
       </div>
       <form id="form-batch-bills">
 
         <!-- Billing Setup -->
         <div class="app-card" style="margin-bottom:14px;">
-          <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); margin-bottom:10px; padding-left:2px;">Billing Setup</div>
+          <div style="font-size:0.72rem; font-weight:700; letter-spacing:0.04em; color:var(--text-muted); margin-bottom:10px; padding-left:2px;">Billing setup</div>
           <div class="form-row">
             <div class="form-group">
               <label for="batch-billing-month">Billing Month *</label>
@@ -1305,7 +1297,7 @@
                 <i data-lucide="gauge" style="width:14px; height:14px; color:var(--primary);"></i>
                 Meter Readings
               </div>
-              <div style="font-size:0.72rem; color:var(--text-muted);">Enter latest reading per tenant</div>
+              <div style="font-size:0.72rem; color:var(--text-muted);">Enter meter reading</div>
             </div>
             <span class="badge badge-date" id="batch-meter-count-badge">0 Tenants</span>
           </div>
@@ -1313,7 +1305,7 @@
           <div id="batch-meter-entries-container" style="max-height:400px; overflow-y:auto; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface);">
             <!-- Populated dynamically via JS -->
             <div class="empty-state compact" style="padding:24px 16px;">
-              <div style="font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Empty</div>
+              <div style="font-size:0.72rem; color:var(--text-muted); letter-spacing:0.04em;">Empty</div>
               <div style="font-size:0.82rem; color:var(--text-main); margin-top:4px;">Loading active tenants &amp; previous readings…</div>
             </div>
           </div>
@@ -1322,12 +1314,12 @@
         <!-- Real-time Roll Summary Strip -->
         <div class="batch-roll-summary" id="batch-roll-summary" style="display:flex; justify-content:space-between; align-items:center; background:var(--surface-alt); border:1px solid var(--border); border-radius:var(--radius-md); padding:12px 16px; margin-top:0;">
           <div>
-            <span style="font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Total Estimated Billing</span>
+            <span style="font-size:0.72rem; color:var(--text-muted); letter-spacing:0.04em;">Total estimated billing</span>
             <strong style="font-size:1.3rem; margin-left:6px; color:var(--primary); font-variant-numeric: tabular-nums;" id="batch-total-roll-amount">₹0.00</strong>
           </div>
           <div style="display:flex; align-items:center; gap:10px;">
             <span style="font-size:0.78rem; color:var(--text-muted);" id="batch-total-units-summary">0 units</span>
-            <span style="font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">·</span>
+            <span style="font-size:0.78rem; color:var(--text-muted);">,</span>
             <span style="font-size:0.78rem; color:var(--text-muted);" id="batch-tenant-count-summary">0 tenants</span>
           </div>
         </div>
@@ -1349,7 +1341,7 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <h3>Record Payment</h3>
-        <button class="modal-close" data-close="modal-payment">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-payment">&times;</button>
       </div>
       <form id="form-payment">
         <input type="hidden" id="pay-bill-id">
@@ -1397,7 +1389,7 @@
           <h3 style="margin-bottom:2px;">Edit Payment Record</h3>
           <span style="font-size:0.75rem; color:var(--text-muted);" id="edit-pay-bill-info">Payment Details</span>
         </div>
-        <button class="modal-close" data-close="modal-edit-payment">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-edit-payment">&times;</button>
       </div>
       <form id="form-edit-payment">
         <input type="hidden" id="edit-pay-id">
@@ -1430,7 +1422,7 @@
           <input type="text" id="edit-pay-notes" placeholder="Received via GPay">
         </div>
         <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <button type="button" class="btn btn-outline" id="btn-delete-payment-record" style="color:var(--danger); border-color:rgba(239, 68, 68, 0.4);">
+          <button type="button" class="btn btn-outline" id="btn-delete-payment-record" style="color:var(--danger); border-color:rgba(220, 38, 38, 0.4);">
             <i data-lucide="trash-2" style="width:14px; height:14px; vertical-align:-2px; margin-right:4px;"></i> Delete Payment
           </button>
           <div style="display:flex; gap:8px; margin-left:auto;">
@@ -1447,7 +1439,7 @@
     <div class="modal-dialog modal-lg">
       <div class="modal-header no-print">
         <h3>Invoice / Receipt</h3>
-        <button class="modal-close" data-close="modal-invoice">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-invoice">&times;</button>
       </div>
       
       <!-- Printable / Exportable Invoice Template -->
@@ -1477,7 +1469,7 @@
           <h3><i data-lucide="share-2" style="vertical-align:-2px; margin-right:4px;"></i> Share Bill & Notice</h3>
           <span style="font-size:0.75rem; color:var(--text-muted);">Send to tenant via SMS, RCS, WhatsApp or Email</span>
         </div>
-        <button class="modal-close" data-close="modal-share">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-share">&times;</button>
       </div>
       <div class="share-options-body">
         <div class="share-action-grid">
@@ -1566,7 +1558,7 @@
 
         <!-- Raw Text Preview & Edit Container -->
         <div class="form-group" id="share-raw-container" style="display:none; margin-top: 8px;">
-          <textarea id="share-preview-text" rows="8" class="form-control" style="font-size:0.82rem; font-family:monospace; resize:vertical; width:100%;" placeholder="Edit bill message here..."></textarea>
+          <textarea id="share-preview-text" rows="8" class="form-control" style="font-size:0.82rem; font-family:monospace; resize:vertical; width:100%;" placeholder="Edit bill message here…" name="share_preview_text"></textarea>
         </div>
       </div>
       <div class="modal-footer">
@@ -1595,13 +1587,13 @@
             </div>
           </div>
         </div>
-        <button class="modal-close" data-close="modal-reminder">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-reminder">&times;</button>
       </div>
       <div class="modal-body" style="padding-top:12px;">
 
         <!-- Tenant Info Card -->
         <div class="app-card reminder-tenant-card" style="margin-bottom:14px;">
-          <div style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); margin-bottom:8px; padding-left:2px;">Tenant</div>
+          <div style="font-size:0.72rem; font-weight:700; letter-spacing:0.04em; color:var(--text-muted); margin-bottom:8px; padding-left:2px;">Tenant</div>
           <div style="display:flex; align-items:center; gap:12px;">
             <div class="reminder-tenant-avatar">
               <span id="reminder-tenant-avatar-char">T</span>
@@ -1616,7 +1608,7 @@
 
         <!-- Channel Selector -->
         <div class="form-group">
-          <label style="font-weight:600; margin-bottom:8px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted);">Dispatch Channel</label>
+          <label style="font-weight:600; margin-bottom:8px; font-size:0.75rem; letter-spacing:0.04em; color:var(--text-muted);">Dispatch channel</label>
           <select id="reminder-channel-select" class="form-control reminder-channel-select">
             <option value="sms_rcs" selected>SMS / RCS — Native Messages</option>
             <option value="whatsapp">WhatsApp — Direct Chat</option>
@@ -1626,7 +1618,7 @@
 
         <!-- Notice Template Selector -->
         <div class="form-group" style="margin-top:14px;">
-          <label style="font-weight:600; margin-bottom:8px; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted);">Notice Template</label>
+          <label style="font-weight:600; margin-bottom:8px; font-size:0.75rem; letter-spacing:0.04em; color:var(--text-muted);">Notice template</label>
           <select id="reminder-template-select" class="form-control reminder-template-select">
             <option value="gentle" selected>Gentle Reminder — Polite notice for upcoming rent</option>
             <option value="due_today">Due Today — Rent due today</option>
@@ -1696,12 +1688,12 @@
         <!-- Raw Text Preview & Edit Container -->
         <div class="form-group" id="reminder-raw-container" style="display:none; margin-top: 14px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <label style="font-weight:600; margin-bottom:0; font-size:0.75rem; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted);">Message Text (Editable)</label>
+            <label style="font-weight:600; margin-bottom:0; font-size:0.75rem; letter-spacing:0.04em; color:var(--text-muted);">Message text</label>
             <button type="button" class="btn-text" id="btn-copy-reminder-msg" style="font-size:0.75rem;">
               <i data-lucide="copy" style="width:12px; height:12px; vertical-align:-1px;"></i> Copy
             </button>
           </div>
-          <textarea id="reminder-message-text" rows="9" class="form-control" style="font-size:0.82rem; font-family:monospace; line-height:1.45; resize:vertical; width:100%; white-space:pre-wrap;" placeholder="Edit notice text here..."></textarea>
+          <textarea id="reminder-message-text" rows="9" class="form-control" style="font-size:0.82rem; font-family:monospace; line-height:1.45; resize:vertical; width:100%; white-space:pre-wrap;" placeholder="Edit notice text here…" name="reminder_message_text"></textarea>
         </div>
       </div>
       <div class="modal-footer" style="flex-wrap:wrap; gap:8px; padding-top:16px;">
@@ -1747,7 +1739,7 @@
             <span id="delete-modal-subtitle" style="font-size:0.75rem; color:var(--text-muted);">Protective Confirmation</span>
           </div>
         </div>
-        <button class="modal-close" data-close="modal-confirm-delete">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-confirm-delete">&times;</button>
       </div>
 
       <div style="margin: 16px 0;">
@@ -1756,7 +1748,7 @@
         </div>
 
         <p style="font-size:0.8rem; color:var(--text-muted); text-align:center; margin-bottom:12px;">
-          To prevent accidental deletion, press and hold the button below for 10 seconds.
+          Press and hold to confirm deletion.
         </p>
 
         <!-- Interactive Hold to Delete Button -->
@@ -1782,22 +1774,10 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <h3>App Settings</h3>
-        <button class="modal-close" data-close="modal-settings">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-settings">&times;</button>
       </div>
       <div class="settings-body">
         
-        <div class="settings-section">
-          <h4><i data-lucide="palette" style="vertical-align:-2px; margin-right:4px; color:var(--primary);"></i> Appearance &amp; Theme</h4>
-          <p class="settings-desc">Choose between Light mode, Dark mode, or follow your device system settings.</p>
-          <div class="form-group" style="margin-bottom:0;">
-            <select id="settings-theme-select">
-              <option value="system">Auto (System Default)</option>
-              <option value="light">Light Mode</option>
-              <option value="dark">Dark Mode</option>
-            </select>
-          </div>
-        </div>
-
         <div class="settings-section">
           <h4><i data-lucide="shield-check" style="vertical-align:-2px; margin-right:4px; color:var(--primary);"></i> App Security (4-Digit PIN Lock)</h4>
           <p class="settings-desc">Protect your rental figures and tenant records with a quick 4-digit PIN whenever the app is opened or backgrounded.</p>
@@ -1812,7 +1792,7 @@
             <button type="button" class="btn btn-primary btn-sm" id="btn-open-pin-setup" style="flex:1;">
               <i data-lucide="key-round"></i> Set PIN
             </button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-disable-pin" style="display:none; color:var(--danger); border-color:rgba(239,68,68,0.3);">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-disable-pin" style="display:none; color:var(--danger); border-color:rgba(220, 38, 38, 0.3);">
               <i data-lucide="unlock"></i> Turn Off PIN
             </button>
           </div>
@@ -1820,7 +1800,7 @@
 
         <div class="settings-section">
           <h4><i data-lucide="file-spreadsheet" style="vertical-align:-2px; margin-right:4px; color:var(--primary);"></i> Tax &amp; Accounting CSV Exports</h4>
-          <p class="settings-desc">Download clean Excel/CSV spreadsheets for annual tax filing, CA accounting, and property financial audits.</p>
+          <p class="settings-desc">Download spreadsheets for tax filing.</p>
           <div class="export-csv-control-group" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <div style="flex:1; min-width:220px;">
               <select id="select-export-category" class="form-control" style="width:100%; height:40px; border:1px solid var(--border); border-radius:var(--radius-sm); padding:0 12px; background:var(--surface); color:var(--text-main); font-size:0.9rem;">
@@ -1861,7 +1841,7 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <h3 id="pin-setup-modal-title">Configure 4-Digit PIN</h3>
-        <button class="modal-close" data-close="modal-pin-setup">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-pin-setup">&times;</button>
       </div>
       <form id="form-pin-setup">
         <p class="settings-desc" style="margin-bottom:14px;">
@@ -1870,18 +1850,18 @@
 
         <div class="form-group" id="group-current-pin" style="display:none;">
           <label for="input-current-pin">Current PIN *</label>
-          <input type="password" id="input-current-pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="off">
+          <input type="password" id="input-current-pin" name="current_pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="off">
         </div>
 
         <div class="form-group">
           <label for="input-new-pin">New PIN *</label>
-          <input type="password" id="input-new-pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" required autocomplete="off">
+          <input type="password" id="input-new-pin" name="new_pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" required autocomplete="off">
           <small id="hint-new-pin" class="form-inline-feedback" style="color:var(--text-muted);">Must be exactly 4 numbers (0-9).</small>
         </div>
 
         <div class="form-group">
           <label for="input-confirm-pin">Confirm PIN *</label>
-          <input type="password" id="input-confirm-pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" required autocomplete="off">
+          <input type="password" id="input-confirm-pin" name="confirm_pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" required autocomplete="off">
           <small id="hint-confirm-pin" class="form-inline-feedback" style="display:none;"></small>
         </div>
 
@@ -1898,7 +1878,7 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <h3><i data-lucide="smartphone" style="vertical-align:-2px; margin-right:6px;"></i> Connect Phone (Wi-Fi)</h3>
-        <button class="modal-close" data-close="modal-lan-share">&times;</button>
+        <button class="modal-close" aria-label="Close" data-close="modal-lan-share">&times;</button>
       </div>
       <div class="modal-body" style="padding:16px 20px 24px;">
         <div id="lan-share-status-wrap" style="margin-bottom:14px; text-align:center;">
@@ -1925,7 +1905,7 @@
           </div>
         </div>
 
-        <div id="lan-share-inactive-hint" style="display:none; padding:12px 14px; background:rgba(234, 179, 8, 0.12); border:1px solid rgba(234, 179, 8, 0.4); border-radius:8px; font-size:12px; line-height:1.45; color:var(--text-main);">
+        <div id="lan-share-inactive-hint" style="display:none; padding:12px 14px; background:rgba(217, 119, 6, 0.12); border:1px solid rgba(217, 119, 6, 0.4); border-radius:8px; font-size:12px; line-height:1.45; color:var(--text-main);">
           <i data-lucide="alert-triangle" style="width:14px; height:14px; vertical-align:-2px; color:var(--warning-text);"></i> <strong>Local Loopback Only:</strong> LAN sharing is currently inactive. Run RentBill with <code>./rentbill -share</code> (or <code>make share</code>) to enable mobile access across your Wi-Fi network.
         </div>
 

@@ -2,7 +2,7 @@
 
 export const UI = {
   bindNavigation() {
-    const navItems = document.querySelectorAll('.bottom-nav .nav-item');
+    const navItems = document.querySelectorAll('.main-nav-item[data-tab]');
     navItems.forEach(item => {
       item.addEventListener('click', () => {
         const tab = item.getAttribute('data-tab');
@@ -14,7 +14,7 @@ export const UI = {
   switchTab(tabName) {
     this.activeTab = tabName;
     document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
-    document.querySelectorAll('.bottom-nav .nav-item').forEach(item => {
+    document.querySelectorAll('.main-nav-item[data-tab]').forEach(item => {
       const isActive = item.getAttribute('data-tab') === tabName;
       item.classList.toggle('active', isActive);
       if (isActive) {
@@ -103,36 +103,38 @@ export const UI = {
       });
       inputRestoreBackup.addEventListener('change', async (e) => {
         const file = e.target.files && e.target.files[0];
+        inputRestoreBackup.value = '';
         if (!file) return;
 
-        const confirmMsg = `Are you sure you want to import the database from "${file.name}"?\n\n` +
-          `• Existing database records will be replaced with this imported file.\n` +
-          `• It is recommended to export your current database first.`;
-        if (!confirm(confirmMsg)) {
-          inputRestoreBackup.value = '';
-          return;
-        }
-
-        try {
-          const reader = new FileReader();
-          reader.onload = async (event) => {
+        this.confirmDelete({
+          title: 'Import Backup Database',
+          subtitle: 'Protective Confirmation',
+          warningHtml: `<p style="margin:0 0 8px 0;"><strong>Import "${this.escapeHTML(file.name)}"?</strong></p>
+            <ul style="margin:0; padding-left:18px;">
+              <li>Existing database records will be replaced with the imported file.</li>
+              <li>Export your current database first if you may need it.</li>
+            </ul>`,
+          buttonLabel: 'Hold to Import (10s)',
+          onConfirm: async () => {
             try {
-              const json = JSON.parse(event.target.result);
-              const res = await API.restoreBackup(json);
-              this.toast(res.message || 'Database imported successfully!');
-              this.closeModal('modal-settings');
-              inputRestoreBackup.value = '';
-              await this.refreshAll();
+              const reader = new FileReader();
+              reader.onload = async (event) => {
+                try {
+                  const json = JSON.parse(event.target.result);
+                  const res = await API.restoreBackup(json);
+                  this.showToast(res.message || 'Database imported successfully!', 'success');
+                  this.closeModal('modal-settings');
+                  await this.refreshAll();
+                } catch (err) {
+                  this.showToast('Import failed: ' + err.message, 'error');
+                }
+              };
+              reader.readAsText(file);
             } catch (err) {
-              this.toast('Import failed: ' + err.message, 'error');
-              inputRestoreBackup.value = '';
+              this.showToast('Error reading database file: ' + err.message, 'error');
             }
-          };
-          reader.readAsText(file);
-        } catch (err) {
-          this.toast('Error reading database file: ' + err.message, 'error');
-          inputRestoreBackup.value = '';
-        }
+          }
+        });
       });
     }
 
@@ -597,7 +599,7 @@ export const UI = {
       }
       this.refreshIcons();
     } catch (err) {
-      if (qrContainer) qrContainer.innerHTML = `<span style="color:#ef4444; font-size:12px;">Failed to load network info: ${err.message}</span>`;
+      if (qrContainer) qrContainer.innerHTML = `<span style="color:#dc2626; font-size:12px;">Failed to load network info: ${err.message}</span>`;
     }
   }
 };

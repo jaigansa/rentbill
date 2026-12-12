@@ -560,13 +560,13 @@ export const Settlement = {
             <tr>
               <td>Security Deposit Held</td>
               <td>Initial move-in deposit</td>
-              <td class="num" style="color:#047857; font-weight:600;">+ ${numFmt(data.deposit)}</td>
+              <td class="num" style="color:#059669; font-weight:600;">+ ${numFmt(data.deposit)}</td>
             </tr>
             ${data.extraCredit > 0 ? `
               <tr>
                 <td>Extra Advance / Credit Adjustment</td>
                 <td>Prepaid credit balance</td>
-                <td class="num" style="color:#047857; font-weight:600;">+ ${numFmt(data.extraCredit)}</td>
+                <td class="num" style="color:#059669; font-weight:600;">+ ${numFmt(data.extraCredit)}</td>
               </tr>
             ` : ''}
             <tr class="vacant-subtotal-row">
@@ -582,56 +582,56 @@ export const Settlement = {
               <tr>
                 <td>Past Unpaid Bills / Ledger Arrears</td>
                 <td>Outstanding balance from previous bills</td>
-                <td class="num" style="color:#b91c1c;">- ${numFmt(data.arrears)}</td>
+                <td class="num" style="color:#dc2626;">- ${numFmt(data.arrears)}</td>
               </tr>
             ` : ''}
             ${data.elecAmount > 0 ? `
               <tr>
                 <td>Final Electricity Consumption</td>
                 <td>Meter: ${data.prevElec} to ${data.currElec} (${data.elecUnits} units @ ${curr}${data.elecRate})</td>
-                <td class="num" style="color:#b91c1c;">- ${numFmt(data.elecAmount)}</td>
+                <td class="num" style="color:#dc2626;">- ${numFmt(data.elecAmount)}</td>
               </tr>
             ` : ''}
             ${data.waterAmount > 0 ? `
               <tr>
                 <td>Final Water Consumption Charges</td>
                 <td>${data.waterMode === 'METERED' ? `Meter: ${data.prevWater} to ${data.currWater} (${data.waterUnits} units)` : 'Fixed charge for period'}</td>
-                <td class="num" style="color:#b91c1c;">- ${numFmt(data.waterAmount)}</td>
+                <td class="num" style="color:#dc2626;">- ${numFmt(data.waterAmount)}</td>
               </tr>
             ` : ''}
             ${data.rentAmount > 0 ? `
               <tr>
                 <td>Move-Out Month Rent</td>
                 <td>${data.occupiedDays} days @ ${curr}${numFmt(data.baseRent || 0)}/mo</td>
-                <td class="num" style="color:#b91c1c;">- ${numFmt(data.rentAmount)}</td>
+                <td class="num" style="color:#dc2626;">- ${numFmt(data.rentAmount)}</td>
               </tr>
             ` : ''}
             ${data.painting > 0 ? `
               <tr>
                 <td>Painting / Whitewash Charges</td>
                 <td>Wall restoration &amp; touch-up</td>
-                <td class="num" style="color:#b91c1c;">- ${numFmt(data.painting)}</td>
+                <td class="num" style="color:#dc2626;">- ${numFmt(data.painting)}</td>
               </tr>
             ` : ''}
             ${data.cleaning > 0 ? `
               <tr>
                 <td>Deep Cleaning &amp; Sanitization</td>
                 <td>Move-out turnover cleaning</td>
-                <td class="num" style="color:#b91c1c;">- ${numFmt(data.cleaning)}</td>
+                <td class="num" style="color:#dc2626;">- ${numFmt(data.cleaning)}</td>
               </tr>
             ` : ''}
             ${data.repairs > 0 ? `
               <tr>
                 <td>Repairs &amp; Damages Rectification</td>
                 <td>Fixture damages / maintenance</td>
-                <td class="num" style="color:#b91c1c;">- ${numFmt(data.repairs)}</td>
+                <td class="num" style="color:#dc2626;">- ${numFmt(data.repairs)}</td>
               </tr>
             ` : ''}
             ${data.otherDeduct > 0 ? `
               <tr>
                 <td>Other Deductions / Short Notice</td>
                 <td>Settlement adjustment</td>
-                <td class="num" style="color:#b91c1c;">- ${numFmt(data.otherDeduct)}</td>
+                <td class="num" style="color:#dc2626;">- ${numFmt(data.otherDeduct)}</td>
               </tr>
             ` : ''}
             <tr class="vacant-subtotal-row">

@@ -9,7 +9,6 @@ import { Tenants } from './modules/tenants.js';
 import { Bills } from './modules/bills.js';
 import { Settlement } from './modules/settlement.js';
 import { Reminders } from './modules/reminders.js';
-import { Theme } from './modules/theme.js';
 
 window.APP_NAME = 'RentBill';
 window.APP_CURRENCY = '₹';
@@ -24,7 +23,6 @@ const App = {
   ...Bills,
   ...Settlement,
   ...Reminders,
-  ...Theme,
 
   // Root state properties
   activeTab: 'dashboard',
@@ -32,6 +30,9 @@ const App = {
   currentLedgerTenantId: null,
   activeDeleteCallback: null,
   holdTimer: null,
+  dirty: false,
+  dirtyForm: null,
+  lastUrlState: '',
   holdStartTime: null,
   holdDuration: 10000, // 10 seconds hold to delete
   selectedDashboardMonth: '',
@@ -48,11 +49,11 @@ const App = {
   bills: [],
   isPINEnabled: false,
   isAppLocked: false,
+  isOffline: false,
   enteredPIN: '',
   isVerifyingPIN: false,
 
   async init() {
-    this.initTheme();
     this.bindVisualViewport();
     this.setupDateBadge();
     this.bindNavigation();
@@ -68,6 +69,18 @@ const App = {
     await this.loadSettings();
     await this.refreshAll();
     this.refreshIcons();
+
+    this.syncUrlState();
+    this.bindUrlState();
+    this.bindDirtyTracking();
+
+    // Offline banner dismiss
+    const dismiss = document.getElementById('offline-banner')?.querySelector('.offline-dismiss');
+    if (dismiss) {
+      dismiss.addEventListener('click', () => {
+        document.getElementById('offline-banner').style.display = 'none';
+      });
+    }
   },
 
   bindForms() {
@@ -1105,7 +1118,109 @@ const App = {
     } catch (err) {
       this.toast('Failed exporting tenants: ' + err.message, 'error');
     }
-  }
+  },
+
+  // --- URL-synced tab/filter/modal state ---
+
+  syncUrlState() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      if (tab && ['dashboard','tenants','properties'].includes(tab) && tab !== this.activeTab) {
+        this.switchTab(tab);
+      }
+      const month = params.get('month');
+      if (month) {
+        const el = document.getElementById('dash-month-select') || document.getElementById('batch-billing-month');
+        if (el) el.value = month;
+      }
+    } catch {}
+  },
+
+  bindUrlState() {
+    // Keep active tab reflected in URL without reloading
+    const updateUrl = () => {
+      const params = new URLSearchParams(window.location.search);
+      if (this.activeTab) params.set('tab', this.activeTab);
+      else params.delete('tab');
+      const url = window.location.pathname + (params.toString() ? '?' + params.toString() : '') + window.location.hash;
+      if (url !== window.location.href) {
+        try { window.history.replaceState({ tab: this.activeTab }, document.title, url); } catch {}
+      }
+    };
+
+    // nav clicks already call switchTab; hook switchTab to sync URL
+    const origSwitchTab = this.switchTab.bind(this);
+    this.switchTab = (tabName) => {
+      origSwitchTab(tabName);
+      updateUrl();
+    };
+
+    window.addEventListener('popstate', (e) => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const tab = params.get('tab');
+        if (tab && tab !== this.activeTab) this.switchTab(tab);
+      } catch {}
+    });
+  },
+
+  // --- Unsaved-form navigation guard ---
+
+  markDirty(formEl) {
+    this.dirty = true;
+    this.dirtyForm = formEl || null;
+    window.addEventListener('beforeunload', this.onBeforeUnload, { capture: true });
+  },
+
+  markClean() {
+    this.dirty = false;
+    this.dirtyForm = null;
+    window.removeEventListener('beforeunload', this.onBeforeUnload, { capture: true });
+  },
+
+  onBeforeUnload(e) {
+    if (!this.dirty) return;
+    e.preventDefault();
+    e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';
+    return e.returnValue;
+  },
+
+  bindDirtyTracking() {
+    document.querySelectorAll('form').forEach(f => {
+      f.addEventListener('input', () => this.markDirty(f));
+      f.addEventListener('change', () => this.markDirty(f));
+      f.addEventListener('reset', () => this.markClean());
+      f.addEventListener('submit', () => this.markClean());
+    });
+
+    // Guard modal/dropdown navigation when dirty
+    const origOpenModal = this.openModal.bind(this);
+    this.openModal = (id) => {
+      if (this.dirty && id && !id.includes('confirm-delete')) {
+        const proceed = confirm('You have unsaved changes. Continue without saving?');
+        if (!proceed) return;
+      }
+      return origOpenModal(id);
+    };
+  },
+
+  // --- Offline state handling ---
+  setOffline(isOffline) {
+    if (this.isOffline === isOffline) return;
+    this.isOffline = isOffline;
+    const banner = document.getElementById('offline-banner');
+    if (banner) {
+      banner.style.display = isOffline ? 'flex' : 'none';
+      const count = API.getOfflineCount();
+      const txt = banner.querySelector('.offline-count');
+      if (txt) txt.textContent = count ? ` (${count} queued)` : '';
+    }
+    if (!isOffline) {
+      this.toast('Back online — syncing queued changes…', 'success');
+    }
+  },
+
 };
 
 window.App = App;

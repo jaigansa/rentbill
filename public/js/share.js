@@ -702,15 +702,15 @@ const Share = {
     // 2. Header Section
     let y = 48;
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#1e3a8a';
+    ctx.fillStyle = '#2563eb';
     ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.fillText('RENT INVOICE / RECEIPT', 32, y);
 
     // Status Badge Pill
     const badgeColors = {
-      PAID: { bg: '#dcfce7', text: '#15803d', border: '#86efac' },
-      OVERDUE: { bg: '#fee2e2', text: '#b91c1c', border: '#fca5a5' },
-      PENDING: { bg: '#fef3c7', text: '#b45309', border: '#fde68a' }
+      PAID: { bg: '#ecfdf5', text: '#059669', border: '#059669' },
+      OVERDUE: { bg: '#fef2f2', text: '#dc2626', border: '#fef2f2' },
+      PENDING: { bg: '#fffbeb', text: '#d97706', border: '#fffbeb' }
     };
     const bColor = badgeColors[status] || badgeColors.PENDING;
     ctx.font = 'bold 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
@@ -784,7 +784,7 @@ const Share = {
     ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.fillText(bill.tenant_name, 48, y + 38);
 
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = '#64748b';
     ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.fillText(`Mobile: ${bill.tenant_phone}`, 48, y + 55);
 
@@ -821,10 +821,10 @@ const Share = {
     y += partyH + 20;
 
     // 4. Itemized Table Header
-    ctx.fillStyle = '#f1f5f9';
+    ctx.fillStyle = '#f8fafc';
     roundRect(ctx, 32, y, width - 64, 32, 6);
     ctx.fill();
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1;
     roundRect(ctx, 32, y, width - 64, 32, 6);
     ctx.stroke();
@@ -845,7 +845,7 @@ const Share = {
       y += 4;
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = isDiscount ? '#16a34a' : (isArrears ? '#dc2626' : '#0f172a');
+      ctx.fillStyle = isDiscount ? '#059669' : (isArrears ? '#dc2626' : '#0f172a');
       ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.fillText(title, 48, y + 16);
 
@@ -856,12 +856,12 @@ const Share = {
       }
 
       ctx.textAlign = 'right';
-      ctx.fillStyle = isDiscount ? '#16a34a' : (isArrears ? '#dc2626' : '#0f172a');
+      ctx.fillStyle = isDiscount ? '#059669' : (isArrears ? '#dc2626' : '#0f172a');
       ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.fillText(amountStr, width - 48, y + 16);
 
       y += rowHeight;
-      ctx.strokeStyle = '#f1f5f9';
+      ctx.strokeStyle = '#f8fafc';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(32, y);
@@ -915,7 +915,7 @@ const Share = {
     ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#1e3a8a';
+    ctx.fillStyle = '#2563eb';
     ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.fillText('TOTAL AMOUNT DUE:', 48, y + 26);
 
@@ -932,12 +932,12 @@ const Share = {
       ctx.stroke();
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#15803d';
+      ctx.fillStyle = '#059669';
       ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.fillText(`Amount Paid: ${curr}${numFmt(bill.paid_amount)}`, 48, y + 68);
 
       ctx.textAlign = 'right';
-      ctx.fillStyle = bill.balance_amount > 0 ? '#dc2626' : '#15803d';
+      ctx.fillStyle = bill.balance_amount > 0 ? '#dc2626' : '#059669';
       ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.fillText(`Balance Due: ${curr}${numFmt(bill.balance_amount)}`, width - 48, y + 68);
     }
@@ -981,7 +981,7 @@ const Share = {
       roundRect(ctx, 32, y, width - 64, payBoxH, 6);
       ctx.fill();
 
-      ctx.strokeStyle = '#94a3b8';
+      ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
       roundRect(ctx, 32, y, width - 64, payBoxH, 6);
@@ -989,7 +989,7 @@ const Share = {
       ctx.setLineDash([]);
 
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#1e40af';
+      ctx.fillStyle = '#2563eb';
       ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.fillText('PAYMENT DETAILS (PAY TO):', 48, y + 20);
 
@@ -1014,7 +1014,7 @@ const Share = {
         ctx.fillStyle = '#ffffff';
         roundRect(ctx, qrCardX, qrCardY, 96, 96, 6);
         ctx.fill();
-        ctx.strokeStyle = '#cbd5e1';
+        ctx.strokeStyle = '#e2e8f0';
         ctx.lineWidth = 1;
         roundRect(ctx, qrCardX, qrCardY, 96, 96, 6);
         ctx.stroke();
@@ -1033,7 +1033,7 @@ const Share = {
     // 8. Payment Confirmation Notice for Unpaid Bills
     if (status !== 'PAID') {
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#0284c7';
+      ctx.fillStyle = '#2563eb';
       ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.fillText('📌 Share payment screenshot once paid.', 32, y + 16);
       y += 20;
@@ -1057,7 +1057,7 @@ const Share = {
     ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#64748b';
     ctx.font = '10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.fillText('This is a computer-generated invoice/receipt. Valid without physical signature.', 32, footerY);
 

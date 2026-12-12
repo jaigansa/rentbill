@@ -21,6 +21,7 @@ export function showToast(message, type = 'info', duration = 3200) {
 
   const iconEl = document.createElement('i');
   iconEl.setAttribute('data-lucide', iconName);
+  iconEl.setAttribute('aria-hidden', 'true');
   iconEl.style.cssText = 'width:16px; height:16px; flex-shrink:0;';
 
   const textEl = document.createElement('span');
@@ -62,6 +63,13 @@ export const Utils = {
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       window.lucide.createIcons();
     }
+    // Mark decorative icons as hidden from assistive tech when not explicitly labelled.
+    document.querySelectorAll('i[data-lucide], svg.lucide').forEach((el) => {
+      if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby') && el.getAttribute('role') !== 'img') {
+        el.setAttribute('aria-hidden', 'true');
+        el.setAttribute('focusable', 'false');
+      }
+    });
   },
 
   showToast(message, type = 'info', duration = 3000) {
