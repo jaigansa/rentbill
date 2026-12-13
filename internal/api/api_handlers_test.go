@@ -1,0 +1,469 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
+
+	"rentbill/internal/api"
+	"rentbill/internal/database"
+)
+
+func futureDateStr(days int) string {
+	return time.Now().AddDate(0, 0, days).Format("2006-01-02")
+}
+
+func currentMonthStr() string {
+	return time.Now().Format("2006-01")
+}
+
+func TestHealth(t *testing.T) {
+	server, _ := setupTestServer(t)
+	defer server.Close()
+
+	res := GET(t, server, "/api/health")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", res.StatusCode)
+	}
+
+	var body map[string]string
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body["status"] != "ok" {
+		t.Fatalf("expected status ok, got %s", body["status"])
+	}
+}
+
+func TestCRUDProperty(t *testing.T) {
+	server, db := setupTestServer(t)
+	defer server.Close()
+
+	res := POSTJSON(t, server, "/api/properties", map[string]interface{}{
+		"name":         "Green Apartments",
+		"address":      "Flat 3B, MG Road",
+		"default_rent": 8000.0,
+	})
+	var prop database.Property
+	requireCreated(t, res, &prop)
+	if prop.Name != "Green Apartments" || prop.ID == 0 {
+		t.Fatalf("unexpected property: %+v", prop)
+	}
+
+	res = GET(t, server, "/api/properties")
+	var props []database.Property
+	requireOK(t, res, &props)
+	if len(props) != 1 {
+		t.Fatalf("expected 1 property, got %d", len(props))
+	}
+
+	res = DELETE(t, server, "/api/properties/"+jsonID(prop.ID))
+	if res.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(res.Body)
+		t.Fatalf("expected 200, got %d: %s", res.StatusCode, string(body))
+	}
+
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM properties`).Scan(&count); err != nil {
+		t.Fatalf("query count: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("expected 0 properties in DB after delete, got %d", count)
+	}
+}
+
+func TestCRUDTenant(t *testing.T) {
+	server, _ := setupTestServer(t)
+	defer server.Close()
+
+	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{
+		"name":         "Test Property",
+		"address":      "Addr",
+		"default_rent": 5000.0,
+	})
+	var prop database.Property
+	requireCreated(t, propRes, &prop)
+
+	// Omit is_active -> should default to true! Optional owner UPI & bank details.
+	res := POSTJSON(t, server, "/api/tenants", map[string]interface{}{
+		"name":               "Ramesh Kumar",
+		"phone":              "9876543210",
+		"email":              "ramesh@example.com",
+		"property_id":        prop.ID,
+		"rent":               5000.0,
+		"payment_upi":        "owner@upi",
+		"payment_bank_name":  "SBI",
+		"payment_account_no": "1234567890",
+		"payment_ifsc":       "sbin0001234",
+	})
+	var tenant database.Tenant
+	requireCreated(t, res, &tenant)
+	if tenant.Name != "Ramesh Kumar" || !tenant.IsActive || tenant.PaymentUPI != "owner@upi" || tenant.PaymentIFSC != "SBIN0001234" {
+		t.Fatalf("unexpected tenant: %+v", tenant)
+	}
+
+	res = GET(t, server, "/api/tenants")
+	var tenants []database.Tenant
+	requireOK(t, res, &tenants)
+	if len(tenants) != 1 {
+		t.Fatalf("expected 1 tenant, got %d", len(tenants))
+	}
+}
+
+func TestBillLifecycleAndEdit(t *testing.T) {
+	server, _ := setupTestServer(t)
+	defer server.Close()
+
+	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{
+		"name":         "Prop",
+		"address":      "Addr",
+		"default_rent": 5000.0,
+	})
+	var prop database.Property
+	requireCreated(t, propRes, &prop)
+
+	tenantRes := POSTJSON(t, server, "/api/tenants", map[string]interface{}{
+		"name":        "Tenant",
+		"property_id": prop.ID,
+		"rent":        5000.0,
+		"is_active":   true,
+	})
+	var tenant database.Tenant
+	requireCreated(t, tenantRes, &tenant)
+
+	billRes := POSTJSON(t, server, "/api/bills", map[string]interface{}{
+		"tenant_id":     tenant.ID,
+		"property_id":   prop.ID,
+		"billing_month": currentMonthStr(),
+		"issue_date":    futureDateStr(0),
+		"due_date":      futureDateStr(10),
+		"rent":          5000.0,
+	})
+	var bill database.Bill
+	requireCreated(t, billRes, &bill)
+	if bill.TotalAmount != 5000.0 || bill.Status != "DRAFT" {
+		t.Fatalf("unexpected bill: %+v", bill)
+	}
+
+	// Mark SENT.
+	sendRes := POSTJSON(t, server, "/api/bills/"+jsonID(bill.ID)+"/send", map[string]interface{}{})
+	var sentBill database.Bill
+	requireOK(t, sendRes, &sentBill)
+	if sentBill.Status != "SENT" {
+		t.Fatalf("expected status SENT, got %s", sentBill.Status)
+	}
+
+	// Update bill with numeric JSON fields + EB & water unit calculation.
+	putBody, _ := json.Marshal(map[string]interface{}{
+		"rent":            5500.0,
+		"eb_prev_reading": 100.0,
+		"eb_curr_reading": 150.0,
+		"eb_rate":         8.0,
+		"water_mode":      "fixed",
+		"water_amount":    200.0,
+		"discount_amount": 500.0,
+		"notes":           "adjusted",
+	})
+	putReq, _ := http.NewRequest(http.MethodPut, server.URL+"/api/bills/"+jsonID(bill.ID), bytes.NewReader(putBody))
+	putReq.Header.Set("Content-Type", "application/json")
+	putRes, err := server.Client().Do(putReq)
+	if err != nil {
+		t.Fatalf("put bill: %v", err)
+	}
+	var editedBill database.Bill
+	requireOK(t, putRes, &editedBill)
+	// 5500 + (50 * 8 = 400) + 200 - 500 = 5600
+	if editedBill.EBUnits != 50 || editedBill.EBAmount != 400 || editedBill.WaterAmount != 200 || editedBill.TotalAmount != 5600.0 || editedBill.Status != "SENT" {
+		t.Fatalf("unexpected edited bill: %+v", editedBill)
+	}
+
+	// Record full payment.
+	payRes := POSTJSON(t, server, "/api/bills/"+jsonID(bill.ID)+"/payments", map[string]interface{}{
+		"amount":         5600.0,
+		"payment_date":   futureDateStr(0),
+		"payment_method": "UPI",
+		"reference_no":   "upi123",
+	})
+	var payment database.Payment
+	requireCreated(t, payRes, &payment)
+
+	billGet := GET(t, server, "/api/bills/"+jsonID(bill.ID))
+	var updated database.Bill
+	requireOK(t, billGet, &updated)
+	if updated.Status != "PAID" {
+		t.Fatalf("expected status PAID, got %s", updated.Status)
+	}
+}
+
+func TestBatchCreateIdempotent(t *testing.T) {
+	server, _ := setupTestServer(t)
+	defer server.Close()
+
+	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{
+		"name":         "Prop",
+		"address":      "Addr",
+		"default_rent": 6000.0,
+	})
+	var prop database.Property
+	requireCreated(t, propRes, &prop)
+
+	t1Res := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Tenant 1", "property_id": prop.ID, "rent": 6000.0})
+	var t1 database.Tenant
+	requireCreated(t, t1Res, &t1)
+
+	t2Res := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Tenant 2", "property_id": prop.ID, "rent": 6000.0})
+	var t2 database.Tenant
+	requireCreated(t, t2Res, &t2)
+
+	batchRes := POSTJSON(t, server, "/api/bills/batch", map[string]interface{}{
+		"month": "2026-12",
+		"entries": []map[string]interface{}{
+			{"tenant_id": t1.ID, "rent": 6000.0},
+			{"tenant_id": t2.ID, "rent": 6000.0},
+		},
+	})
+	var batchResult map[string]interface{}
+	requireOK(t, batchRes, &batchResult)
+	if len(batchResult["created"].([]interface{})) != 2 {
+		t.Fatalf("expected 2 created")
+	}
+
+	batchRes2 := POSTJSON(t, server, "/api/bills/batch", map[string]interface{}{
+		"month": "2026-12",
+		"entries": []map[string]interface{}{
+			{"tenant_id": t1.ID, "rent": 6000.0},
+			{"tenant_id": t2.ID, "rent": 6000.0},
+		},
+	})
+	var batchResult2 map[string]interface{}
+	requireOK(t, batchRes2, &batchResult2)
+	if len(batchResult2["created"].([]interface{})) != 0 || len(batchResult2["skipped"].([]interface{})) != 2 {
+		t.Fatalf("expected 0 created and 2 skipped on second run")
+	}
+}
+
+func TestPINEnforcement(t *testing.T) {
+	server, _ := setupTestServer(t)
+	defer server.Close()
+
+	// Set PIN.
+	setRes := POSTJSON(t, server, "/api/auth/set-pin", map[string]interface{}{"pin": "1234"})
+	if setRes.StatusCode != http.StatusOK {
+		t.Fatalf("set-pin expected 200, got %d", setRes.StatusCode)
+	}
+
+	// Unauthenticated request to protected route MUST return 401.
+	unauthProps := GET(t, server, "/api/properties")
+	if unauthProps.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when PIN enabled without session, got %d", unauthProps.StatusCode)
+	}
+
+	// Unauthenticated disable-pin MUST return 401.
+	unauthDisable := POSTJSON(t, server, "/api/auth/disable-pin", map[string]interface{}{})
+	if unauthDisable.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated disable-pin, got %d", unauthDisable.StatusCode)
+	}
+
+	// Wrong PIN returns 401.
+	wrongRes := POSTJSON(t, server, "/api/auth/verify", map[string]interface{}{"pin": "0000"})
+	if wrongRes.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong PIN, got %d", wrongRes.StatusCode)
+	}
+
+	// Verify correct PIN and capture token.
+	verifyRes := POSTJSON(t, server, "/api/auth/verify", map[string]interface{}{"pin": "1234"})
+	var verifyBody map[string]string
+	requireOK(t, verifyRes, &verifyBody)
+	tok := verifyBody["token"]
+	if tok == "" {
+		t.Fatal("expected session token from /api/auth/verify")
+	}
+
+	// Authenticated request with Bearer token succeeds.
+	req, _ := http.NewRequest(http.MethodGet, server.URL+"/api/properties", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	authedProps, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatalf("authed get: %v", err)
+	}
+	if authedProps.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 with Bearer token, got %d", authedProps.StatusCode)
+	}
+
+	// Authenticated disable-pin succeeds.
+	disReq, _ := http.NewRequest(http.MethodPost, server.URL+"/api/auth/disable-pin", bytes.NewReader([]byte(`{}`)))
+	disReq.Header.Set("Content-Type", "application/json")
+	disReq.Header.Set("Authorization", "Bearer "+tok)
+	disRes, err := server.Client().Do(disReq)
+	if err != nil {
+		t.Fatalf("disable-pin: %v", err)
+	}
+	if disRes.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(disRes.Body)
+		t.Fatalf("expected 200 for authed disable-pin, got %d: %s", disRes.StatusCode, string(body))
+	}
+}
+
+func TestSecurityMiddlewareTokenAndOrigin(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "sec.db")
+	db, err := database.InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	defer db.Close()
+
+	srv := api.NewServer(db)
+	srv.SetLocalAppToken("topsecret")
+	mux := http.NewServeMux()
+	api.RegisterRoutes(srv, mux)
+	handler := api.SecurityMiddleware(mux, "127.0.0.1", false)
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	// 1. /api/health does not require app token.
+	res, _ := ts.Client().Get(ts.URL + "/api/health")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected /api/health 200, got %d", res.StatusCode)
+	}
+
+	// 2. /api/properties without token -> 403.
+	res, _ = ts.Client().Get(ts.URL + "/api/properties")
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 without app token, got %d", res.StatusCode)
+	}
+
+	// 3. /api/properties with X-RentBill-Token -> 200.
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/properties", nil)
+	req.Header.Set("X-RentBill-Token", "topsecret")
+	res, _ = ts.Client().Do(req)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 with app token, got %d", res.StatusCode)
+	}
+
+	// 4. Same-origin POST with port in Origin matches Host -> 201!
+	postReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/properties", bytes.NewReader([]byte(`{"name":"Oak","default_rent":1000}`)))
+	postReq.Header.Set("Content-Type", "application/json")
+	postReq.Header.Set("X-RentBill-Token", "topsecret")
+	postReq.Header.Set("Origin", ts.URL)
+	res, _ = ts.Client().Do(postReq)
+	if res.StatusCode != http.StatusCreated {
+		body, _ := io.ReadAll(res.Body)
+		t.Fatalf("expected 201 for matching Origin %s, got %d: %s", ts.URL, res.StatusCode, string(body))
+	}
+
+	// 5. Cross-origin POST -> 403!
+	evilReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/properties", bytes.NewReader([]byte(`{"name":"Evil"}`)))
+	evilReq.Header.Set("Content-Type", "application/json")
+	evilReq.Header.Set("X-RentBill-Token", "topsecret")
+	evilReq.Header.Set("Origin", "http://evil.com")
+	res, _ = ts.Client().Do(evilReq)
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin POST, got %d", res.StatusCode)
+	}
+
+	// 6. DNS rebinding Host header -> 400!
+	rebindReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/health", nil)
+	rebindReq.Host = "evil.com:8080"
+	res, _ = ts.Client().Do(rebindReq)
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for DNS rebinding host, got %d", res.StatusCode)
+	}
+}
+
+func TestSettingsDBPathSwitch(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	initialPath := filepath.Join(t.TempDir(), "initial.db")
+	db, err := database.InitDB(initialPath)
+	if err != nil {
+		t.Fatalf("InitDB initial: %v", err)
+	}
+
+	srv := api.NewServer(db)
+	srv.SetDBInfo(initialPath, false)
+	defer func() {
+		if active := srv.GetDB(); active != nil {
+			_ = active.Close()
+		}
+	}()
+
+	mux := http.NewServeMux()
+	api.RegisterRoutes(srv, mux)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	// Create a property in the initial database.
+	res := POSTJSON(t, ts, "/api/properties", map[string]interface{}{"name": "Sync Block", "default_rent": 9000})
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201, got %d", res.StatusCode)
+	}
+
+	// Switch to a new DB path with copy_current = true.
+	customPath := filepath.Join(t.TempDir(), "nested", "custom.db")
+	res = POSTJSON(t, ts, "/api/settings/db-path", map[string]interface{}{
+		"path":         customPath,
+		"copy_current": true,
+	})
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("expected 200 switching db path, got %d: %s", res.StatusCode, string(b))
+	}
+
+	if got := database.ReadSavedDBPath(); got != customPath {
+		t.Fatalf("expected saved db path %q, got %q", customPath, got)
+	}
+
+	// Verify /api/info reflects the new path and properties were copied over.
+	infoRes := GET(t, ts, "/api/info")
+	var info map[string]interface{}
+	requireOK(t, infoRes, &info)
+	if info["db_path"] != customPath {
+		t.Fatalf("expected info db_path %q, got %v", customPath, info["db_path"])
+	}
+	propsRes := GET(t, ts, "/api/properties")
+	var props []map[string]interface{}
+	requireOK(t, propsRes, &props)
+	if len(props) != 1 || props[0]["name"] != "Sync Block" {
+		t.Fatalf("expected copied property in new DB, got %+v", props)
+	}
+
+	// Reject copy_current = true when destination already exists.
+	existingFile := filepath.Join(t.TempDir(), "exists.db")
+	if err := os.WriteFile(existingFile, []byte("placeholder"), 0o644); err != nil {
+		t.Fatalf("write placeholder: %v", err)
+	}
+	res = POSTJSON(t, ts, "/api/settings/db-path", map[string]interface{}{
+		"path":         existingFile,
+		"copy_current": true,
+	})
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 when copying over existing file, got %d", res.StatusCode)
+	}
+
+	// Reset back to default DB path.
+	res = POSTJSON(t, ts, "/api/settings/db-path", map[string]interface{}{
+		"reset": true,
+	})
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("expected 200 resetting db path, got %d: %s", res.StatusCode, string(b))
+	}
+	if got := database.ReadSavedDBPath(); got != "" {
+		t.Fatalf("expected saved db path cleared after reset, got %q", got)
+	}
+	if curPath, _ := srv.GetDBInfo(); curPath != database.DefaultDBPath() {
+		t.Fatalf("expected active path %q after reset, got %q", database.DefaultDBPath(), curPath)
+	}
+}
+
+func jsonID(id int64) string {
+	return strconv.FormatInt(id, 10)
+}

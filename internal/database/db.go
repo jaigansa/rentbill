@@ -4,261 +4,599 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
 
+// DB wraps sql.DB for RentBill domain operations.
 type DB struct {
 	*sql.DB
 }
 
+// InitDB opens a SQLite connection, applies pragmas, runs schema migrations,
+// and returns a *DB ready for use.
 func InitDB(dataSourceName string) (*DB, error) {
-	db, err := sql.Open("sqlite", dataSourceName)
-	if err != nil {
-		return nil, fmt.Errorf("error opening db: %w", err)
+	// Ensure the DSN uses the sqlite driver with proper pragmas.
+	dsn := dataSourceName
+	if dsn == "" {
+		return nil, fmt.Errorf("empty data source name")
 	}
 
-	// Single connection pool to prevent SQLite table/database lock collisions in pure Go
-	db.SetMaxOpenConns(1)
+	rawDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open sqlite: %w", err)
+	}
 
-	// Performance pragmas for SQLite
+	// Pure Go: single connection for SQLite (no concurrent write conflicts).
+	rawDB.SetMaxOpenConns(1)
+	rawDB.SetMaxIdleConns(1)
+	rawDB.SetConnMaxLifetime(0)
+
+	// Apply WAL, busy_timeout, foreign_keys.
+	if err := applyPragmas(rawDB); err != nil {
+		rawDB.Close()
+		return nil, fmt.Errorf("failed to apply pragmas: %w", err)
+	}
+
+	db := &DB{rawDB}
+
+	if err := createTables(db); err != nil {
+		rawDB.Close()
+		return nil, fmt.Errorf("failed to create tables: %w", err)
+	}
+
+	log.Printf("database initialized: %s", dsn)
+	return db, nil
+}
+
+// applyPragmas sets WAL journal mode, busy timeout, and foreign keys.
+func applyPragmas(db *sql.DB) error {
 	pragmas := []string{
-		"PRAGMA journal_mode = WAL;",
-		"PRAGMA busy_timeout = 5000;",
-		"PRAGMA synchronous = NORMAL;",
-		"PRAGMA foreign_keys = ON;",
+		"PRAGMA journal_mode=WAL",
+		"PRAGMA busy_timeout=5000",
+		"PRAGMA foreign_keys=ON",
 	}
 	for _, p := range pragmas {
 		if _, err := db.Exec(p); err != nil {
-			return nil, fmt.Errorf("failed pragma %s: %w", p, err)
-		}
-	}
-
-	if err := createTables(db); err != nil {
-		return nil, fmt.Errorf("failed creating tables: %w", err)
-	}
-
-	// Integrity check on startup
-	var integrityOK string
-	err = db.QueryRow("PRAGMA integrity_check").Scan(&integrityOK)
-	if err != nil || integrityOK != "ok" {
-		return nil, fmt.Errorf("database integrity check failed: %s", integrityOK)
-	}
-
-	return &DB{db}, nil
-}
-
-func createTables(db *sql.DB) error {
-	schema := `
-	CREATE TABLE IF NOT EXISTS properties (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT NOT NULL,
-		address TEXT,
-		unit_type TEXT DEFAULT 'Apartment',
-		default_rent REAL DEFAULT 0.0,
-		electricity_rate REAL DEFAULT 0.0,
-		water_billing_type TEXT DEFAULT 'FIXED', -- FIXED or METER
-		water_charge REAL DEFAULT 0.0,
-		water_rate REAL DEFAULT 0.0,
-		maintenance_charge REAL DEFAULT 0.0,
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-	);
-
-	CREATE TABLE IF NOT EXISTS tenants (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT NOT NULL,
-		phone TEXT NOT NULL,
-		email TEXT,
-		property_id INTEGER,
-		security_deposit REAL DEFAULT 0.0,
-		opening_arrear REAL DEFAULT 0.0,
-		move_in_date TEXT,
-		payment_upi TEXT DEFAULT '',
-		payment_bank_name TEXT DEFAULT '',
-		payment_account_no TEXT DEFAULT '',
-		payment_ifsc TEXT DEFAULT '',
-		initial_elec_meter REAL DEFAULT 0.0,
-		initial_water_meter REAL DEFAULT 0.0,
-		preferred_channel TEXT DEFAULT 'SMS_RCS',
-		co_occupants TEXT DEFAULT '[]',
-		co_occupant_name TEXT DEFAULT '',
-		co_occupant_phone TEXT DEFAULT '',
-		photo TEXT DEFAULT '',
-		documents TEXT DEFAULT '[]',
-		is_active INTEGER DEFAULT 1,
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (property_id) REFERENCES properties (id) ON DELETE SET NULL
-	);
-
-	CREATE TABLE IF NOT EXISTS bills (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		bill_number TEXT UNIQUE,
-		tenant_id INTEGER NOT NULL,
-		property_id INTEGER NOT NULL,
-		billing_month TEXT NOT NULL, -- e.g. '2026-09' or 'Sep 2026'
-		billing_period_start TEXT,
-		billing_period_end TEXT,
-		due_date TEXT NOT NULL,
-		base_rent REAL DEFAULT 0.0,
-		prev_electricity_meter REAL DEFAULT 0.0,
-		curr_electricity_meter REAL DEFAULT 0.0,
-		electricity_rate REAL DEFAULT 0.0,
-		electricity_units REAL DEFAULT 0.0,
-		electricity_amount REAL DEFAULT 0.0,
-		water_billing_type TEXT DEFAULT 'FIXED', -- FIXED or METER
-		prev_water_meter REAL DEFAULT 0.0,
-		curr_water_meter REAL DEFAULT 0.0,
-		water_rate REAL DEFAULT 0.0,
-		water_units REAL DEFAULT 0.0,
-		water_amount REAL DEFAULT 0.0,
-		maintenance_amount REAL DEFAULT 0.0,
-		other_charges REAL DEFAULT 0.0,
-		other_charges_desc TEXT,
-		discount_amount REAL DEFAULT 0.0,
-		discount_reason TEXT DEFAULT '',
-		previous_balance REAL DEFAULT 0.0,
-		total_amount REAL NOT NULL,
-		paid_amount REAL DEFAULT 0.0,
-		status TEXT DEFAULT 'PENDING', -- PENDING, PARTIAL, PAID, OVERDUE
-		notes TEXT,
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE CASCADE,
-		FOREIGN KEY (property_id) REFERENCES properties (id) ON DELETE CASCADE
-	);
-
-	CREATE TABLE IF NOT EXISTS payments (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		bill_id INTEGER NOT NULL,
-		amount REAL NOT NULL,
-		payment_date TEXT NOT NULL,
-		payment_method TEXT DEFAULT 'UPI', -- Cash, UPI, Bank Transfer, Cheque
-		reference_no TEXT,
-		notes TEXT,
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (bill_id) REFERENCES bills (id) ON DELETE CASCADE
-	);
-
-	CREATE TABLE IF NOT EXISTS expenses (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		property_id INTEGER NOT NULL,
-		title TEXT NOT NULL,
-		category TEXT NOT NULL,
-		amount REAL NOT NULL,
-		expense_date TEXT NOT NULL,
-		paid_to TEXT DEFAULT '',
-		payment_method TEXT DEFAULT 'Cash', -- Cash, UPI, Bank Transfer, Cheque
-		notes TEXT DEFAULT '',
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (property_id) REFERENCES properties (id) ON DELETE CASCADE
-	);
-
-	CREATE TABLE IF NOT EXISTS app_settings (
-		key TEXT PRIMARY KEY,
-		value TEXT NOT NULL
-	);
-
-	CREATE TABLE IF NOT EXISTS app_sessions (
-		token TEXT PRIMARY KEY,
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		last_active DATETIME DEFAULT CURRENT_TIMESTAMP
-	);
-	`
-
-	if _, err := db.Exec(schema); err != nil {
-		return err
-	}
-
-	// Dynamic column migrations for existing SQLite database files
-	migrations := []string{
-		"ALTER TABLE properties ADD COLUMN water_billing_type TEXT DEFAULT 'FIXED'",
-		"ALTER TABLE properties ADD COLUMN water_rate REAL DEFAULT 0.0",
-		"ALTER TABLE bills ADD COLUMN water_billing_type TEXT DEFAULT 'FIXED'",
-		"ALTER TABLE bills ADD COLUMN prev_water_meter REAL DEFAULT 0.0",
-		"ALTER TABLE bills ADD COLUMN curr_water_meter REAL DEFAULT 0.0",
-		"ALTER TABLE bills ADD COLUMN water_rate REAL DEFAULT 0.0",
-		"ALTER TABLE bills ADD COLUMN water_units REAL DEFAULT 0.0",
-		"ALTER TABLE bills ADD COLUMN previous_balance REAL DEFAULT 0.0",
-		"ALTER TABLE bills ADD COLUMN discount_amount REAL DEFAULT 0.0",
-		"ALTER TABLE bills ADD COLUMN discount_reason TEXT DEFAULT ''",
-		"ALTER TABLE tenants ADD COLUMN payment_upi TEXT DEFAULT ''",
-		"ALTER TABLE tenants ADD COLUMN payment_bank_name TEXT DEFAULT ''",
-		"ALTER TABLE tenants ADD COLUMN payment_account_no TEXT DEFAULT ''",
-		"ALTER TABLE tenants ADD COLUMN payment_ifsc TEXT DEFAULT ''",
-		"ALTER TABLE tenants ADD COLUMN initial_elec_meter REAL DEFAULT 0.0",
-		"ALTER TABLE tenants ADD COLUMN initial_water_meter REAL DEFAULT 0.0",
-		"ALTER TABLE tenants ADD COLUMN preferred_channel TEXT DEFAULT 'SMS_RCS'",
-		"ALTER TABLE tenants ADD COLUMN co_occupants TEXT DEFAULT '[]'",
-		"ALTER TABLE tenants ADD COLUMN co_occupant_name TEXT DEFAULT ''",
-		"ALTER TABLE tenants ADD COLUMN co_occupant_phone TEXT DEFAULT ''",
-		"ALTER TABLE tenants ADD COLUMN opening_arrear REAL DEFAULT 0.0",
-		"ALTER TABLE tenants ADD COLUMN photo TEXT DEFAULT ''",
-		"ALTER TABLE tenants ADD COLUMN documents TEXT DEFAULT '[]'",
-	}
-	for _, m := range migrations {
-		tableName := extractTableName(m)
-		colName := extractColumnName(m)
-		if colName != "" && tableName != "" {
-			exists, err := columnExists(db, tableName, colName)
-			if err != nil {
-				log.Printf("migration check error: %v", err)
-				continue
-			}
-			if exists {
-				log.Printf("migration skipped: column %s.%s already exists", tableName, colName)
-				continue
-			}
-		}
-		if _, err := db.Exec(m); err != nil {
-			log.Printf("migration error: %v", err)
+			return fmt.Errorf("pragma %s: %w", p, err)
 		}
 	}
 	return nil
 }
 
-func columnExists(db *sql.DB, tableName, columnName string) (bool, error) {
-	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s)", tableName))
+// createTables builds the schema and runs ALTER TABLE migrations for existing DBs.
+func createTables(db *DB) error {
+	stmts := []string{
+		// Properties
+		`CREATE TABLE IF NOT EXISTS properties (
+			id           INTEGER PRIMARY KEY AUTOINCREMENT,
+			name         TEXT NOT NULL,
+			address      TEXT,
+			default_rent REAL NOT NULL DEFAULT 0,
+			created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+		)`,
+
+		// Tenants
+		`CREATE TABLE IF NOT EXISTS tenants (
+			id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+			name               TEXT NOT NULL,
+			phone              TEXT,
+			email              TEXT,
+			property_id        INTEGER,
+			rent               REAL,
+			maintenance_charge REAL NOT NULL DEFAULT 0,
+			move_in_date       TEXT,
+			security_deposit   REAL DEFAULT 0,
+			opening_arrear     REAL DEFAULT 0,
+			eb_rate            REAL NOT NULL DEFAULT 0,
+			eb_last_reading    REAL NOT NULL DEFAULT 0,
+			water_mode         TEXT NOT NULL DEFAULT 'fixed',
+			water_fixed        REAL NOT NULL DEFAULT 0,
+			water_rate         REAL NOT NULL DEFAULT 0,
+			water_last_reading REAL NOT NULL DEFAULT 0,
+			payment_upi        TEXT DEFAULT '',
+			payment_bank_name  TEXT DEFAULT '',
+			payment_account_no TEXT DEFAULT '',
+			payment_ifsc       TEXT DEFAULT '',
+			is_active          INTEGER NOT NULL DEFAULT 1,
+			created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+			FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL
+		)`,
+
+		// Bills
+		`CREATE TABLE IF NOT EXISTS bills (
+			id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+			bill_number        TEXT UNIQUE NOT NULL,
+			tenant_id          INTEGER NOT NULL,
+			property_id        INTEGER NOT NULL,
+			billing_month      TEXT NOT NULL,
+			issue_date         TEXT NOT NULL,
+			due_date           TEXT NOT NULL,
+			rent               REAL NOT NULL DEFAULT 0,
+			maintenance_charge REAL NOT NULL DEFAULT 0,
+			eb_prev_reading    REAL NOT NULL DEFAULT 0,
+			eb_curr_reading    REAL NOT NULL DEFAULT 0,
+			eb_units           REAL NOT NULL DEFAULT 0,
+			eb_rate            REAL NOT NULL DEFAULT 0,
+			eb_amount          REAL NOT NULL DEFAULT 0,
+			water_mode         TEXT NOT NULL DEFAULT 'fixed',
+			water_prev_reading REAL NOT NULL DEFAULT 0,
+			water_curr_reading REAL NOT NULL DEFAULT 0,
+			water_units        REAL NOT NULL DEFAULT 0,
+			water_rate         REAL NOT NULL DEFAULT 0,
+			water_amount       REAL NOT NULL DEFAULT 0,
+			previous_balance   REAL NOT NULL DEFAULT 0,
+			discount_amount    REAL NOT NULL DEFAULT 0,
+			total_amount       REAL NOT NULL DEFAULT 0,
+			paid_amount        REAL NOT NULL DEFAULT 0,
+			status             TEXT NOT NULL DEFAULT 'DRAFT',
+			notes              TEXT,
+			carried_to_bill_id INTEGER,
+			created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+			updated_at         TEXT NOT NULL DEFAULT (datetime('now')),
+			deleted_at         TEXT,
+			FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+			FOREIGN KEY (property_id) REFERENCES properties(id)
+		)`,
+
+		// Payments
+		`CREATE TABLE IF NOT EXISTS payments (
+			id             INTEGER PRIMARY KEY AUTOINCREMENT,
+			bill_id        INTEGER NOT NULL,
+			amount         REAL NOT NULL DEFAULT 0,
+			payment_date   TEXT NOT NULL,
+			payment_method TEXT NOT NULL DEFAULT 'Cash',
+			reference_no   TEXT,
+			notes          TEXT,
+			created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+			deleted_at     TEXT,
+			FOREIGN KEY (bill_id) REFERENCES bills(id)
+		)`,
+
+		// Expenses
+		`CREATE TABLE IF NOT EXISTS expenses (
+			id             INTEGER PRIMARY KEY AUTOINCREMENT,
+			property_id    INTEGER,
+			title          TEXT NOT NULL,
+			category       TEXT NOT NULL,
+			amount         REAL NOT NULL DEFAULT 0,
+			expense_date   TEXT NOT NULL,
+			paid_to        TEXT,
+			payment_method TEXT,
+			notes          TEXT,
+			created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+			deleted_at     TEXT,
+			FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL
+		)`,
+
+		// Credit notes
+		`CREATE TABLE IF NOT EXISTS credit_notes (
+			id             INTEGER PRIMARY KEY AUTOINCREMENT,
+			credit_number  TEXT UNIQUE NOT NULL,
+			tenant_id      INTEGER NOT NULL,
+			property_id    INTEGER NOT NULL,
+			bill_id        INTEGER,
+			amount         REAL NOT NULL DEFAULT 0,
+			reason         TEXT,
+			issue_date     TEXT NOT NULL,
+			status         TEXT NOT NULL DEFAULT 'ACTIVE',
+			created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+			deleted_at     TEXT,
+			FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+			FOREIGN KEY (property_id) REFERENCES properties(id),
+			FOREIGN KEY (bill_id) REFERENCES bills(id)
+		)`,
+
+		// App settings
+		`CREATE TABLE IF NOT EXISTS app_settings (
+			key   TEXT PRIMARY KEY,
+			value TEXT
+		)`,
+
+		// App sessions
+		`CREATE TABLE IF NOT EXISTS app_sessions (
+			token       TEXT PRIMARY KEY,
+			created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+			last_active TEXT NOT NULL DEFAULT (datetime('now'))
+		)`,
+	}
+
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			return fmt.Errorf("create table: %w", err)
+		}
+	}
+
+	// Migrations for existing databases (ALTER TABLE).
+	migrations := []string{
+		`ALTER TABLE tenants ADD COLUMN rent REAL`,
+		`ALTER TABLE tenants ADD COLUMN maintenance_charge REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE tenants ADD COLUMN move_in_date TEXT`,
+		`ALTER TABLE tenants ADD COLUMN security_deposit REAL DEFAULT 0`,
+		`ALTER TABLE tenants ADD COLUMN opening_arrear REAL DEFAULT 0`,
+		`ALTER TABLE tenants ADD COLUMN eb_rate REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE tenants ADD COLUMN eb_last_reading REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE tenants ADD COLUMN water_mode TEXT NOT NULL DEFAULT 'fixed'`,
+		`ALTER TABLE tenants ADD COLUMN water_fixed REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE tenants ADD COLUMN water_rate REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE tenants ADD COLUMN water_last_reading REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE tenants ADD COLUMN payment_upi TEXT DEFAULT ''`,
+		`ALTER TABLE tenants ADD COLUMN payment_bank_name TEXT DEFAULT ''`,
+		`ALTER TABLE tenants ADD COLUMN payment_account_no TEXT DEFAULT ''`,
+		`ALTER TABLE tenants ADD COLUMN payment_ifsc TEXT DEFAULT ''`,
+		`ALTER TABLE tenants ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE bills ADD COLUMN issue_date TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE bills ADD COLUMN rent REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN maintenance_charge REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN eb_prev_reading REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN eb_curr_reading REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN eb_units REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN eb_rate REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN eb_amount REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN water_mode TEXT NOT NULL DEFAULT 'fixed'`,
+		`ALTER TABLE bills ADD COLUMN water_prev_reading REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN water_curr_reading REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN water_units REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN water_rate REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN water_amount REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN previous_balance REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN total_amount REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN paid_amount REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE bills ADD COLUMN status TEXT NOT NULL DEFAULT 'DRAFT'`,
+		`ALTER TABLE bills ADD COLUMN updated_at TEXT`,
+		`ALTER TABLE bills ADD COLUMN deleted_at TEXT`,
+		`ALTER TABLE bills ADD COLUMN carried_to_bill_id INTEGER`,
+		`ALTER TABLE payments ADD COLUMN deleted_at TEXT`,
+		`ALTER TABLE expenses ADD COLUMN deleted_at TEXT`,
+		`ALTER TABLE expenses ADD COLUMN property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL`,
+		`ALTER TABLE credit_notes ADD COLUMN deleted_at TEXT`,
+	}
+
+	for _, stmt := range migrations {
+		// Ignore "duplicate column" errors — SQLite doesn't support IF NOT EXISTS for ADD COLUMN.
+		_, _ = db.Exec(stmt)
+	}
+
+	if err := migrateLegacyData(db); err != nil {
+		return fmt.Errorf("migrate legacy data: %w", err)
+	}
+
+	// Indexes (idempotent with IF NOT EXISTS).
+	indexes := []string{
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bills_tenant_month
+			ON bills(tenant_id, billing_month) WHERE deleted_at IS NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_bills_month_status
+			ON bills(billing_month, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_bills_tenant_status
+			ON bills(tenant_id, status, deleted_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_bills_carried
+			ON bills(carried_to_bill_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_payments_bill_date
+			ON payments(bill_id, payment_date)`,
+		`CREATE INDEX IF NOT EXISTS idx_expenses_date
+			ON expenses(expense_date)`,
+		`CREATE INDEX IF NOT EXISTS idx_expenses_property
+			ON expenses(property_id, deleted_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_credit_notes_tenant
+			ON credit_notes(tenant_id, deleted_at)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_notes_number
+			ON credit_notes(credit_number) WHERE deleted_at IS NULL`,
+	}
+
+	for _, stmt := range indexes {
+		if _, err := db.Exec(stmt); err != nil {
+			return fmt.Errorf("create index: %w", err)
+		}
+	}
+
+	// Seed default settings only if absent (never overwrite user-configured settings).
+	defaultSettings := map[string]string{
+		"due_date_day":        "5",
+		"printer_enabled":     "false",
+		"printer_host":        "",
+		"printer_port":        "9100",
+		"printer_paper_width": "58",
+		"landlord_name":       "",
+		"landlord_phone":      "",
+		"landlord_upi":        "",
+		"default_eb_rate":     "0",
+		"default_water_mode":  "fixed",
+		"default_water_fixed": "0",
+		"default_water_rate":  "0",
+	}
+	for k, v := range defaultSettings {
+		if err := seedDefaultSetting(db, k, v); err != nil {
+			return fmt.Errorf("seed setting %s: %w", k, err)
+		}
+	}
+
+	return nil
+}
+
+// seedDefaultSetting inserts a default setting only if it does not already exist.
+func seedDefaultSetting(db *DB, key, value string) error {
+	_, err := db.Exec(
+		`INSERT OR IGNORE INTO app_settings(key, value) VALUES(?, ?)`,
+		key, value,
+	)
+	return err
+}
+
+// DisablePIN removes the PIN and revokes all sessions (for -reset-pin).
+func DisablePIN(db *DB) error {
+	_, err := db.Exec(`DELETE FROM app_settings WHERE key IN ('app_pin', 'app_pin_hash', 'app_pin_enabled')`)
 	if err != nil {
-		return false, err
+		return err
+	}
+	_, err = db.Exec(`DELETE FROM app_sessions`)
+	return err
+}
+
+func hasColumn(db *DB, table, column string) bool {
+	rows, err := db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
+	if err != nil {
+		return false
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var cid int
-		var name, typ string
+		var name, ctype string
 		var notnull, pk int
 		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
-			return false, err
-		}
-		if name == columnName {
-			return true, nil
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err == nil {
+			if name == column {
+				return true
+			}
 		}
 	}
-	return false, nil
+	return false
 }
 
-func extractTableName(migration string) string {
-	parts := strings.Split(migration, "ALTER TABLE ")
-	if len(parts) < 2 {
-		return ""
+// migrateLegacyData backfills columns from older RentBill schemas without losing data.
+func migrateLegacyData(db *DB) error {
+	// 1. Backfill bills.rent from legacy base_rent.
+	if hasColumn(db, "bills", "base_rent") {
+		if _, err := db.Exec(`UPDATE bills SET rent = base_rent WHERE (rent IS NULL OR rent = 0) AND base_rent > 0`); err != nil {
+			return err
+		}
 	}
-	rest := strings.TrimSpace(parts[1])
-	fields := strings.Fields(rest)
-	if len(fields) > 0 {
-		return fields[0]
+	// 2. Backfill bills.issue_date from created_at.
+	if _, err := db.Exec(`UPDATE bills SET issue_date = substr(created_at, 1, 10) WHERE (issue_date IS NULL OR issue_date = '') AND created_at IS NOT NULL`); err != nil {
+		return err
 	}
-	return ""
+	// 3. Backfill bills EB columns from legacy electricity_* columns.
+	if hasColumn(db, "bills", "electricity_amount") {
+		if _, err := db.Exec(`
+			UPDATE bills
+			SET eb_prev_reading = COALESCE(prev_electricity_meter, 0),
+				eb_curr_reading = COALESCE(curr_electricity_meter, 0),
+				eb_rate = COALESCE(electricity_rate, 0),
+				eb_units = COALESCE(electricity_units, 0),
+				eb_amount = COALESCE(electricity_amount, 0)
+			WHERE eb_amount = 0 AND eb_curr_reading = 0 AND (electricity_amount > 0 OR curr_electricity_meter > 0)`); err != nil {
+			return err
+		}
+	}
+	// 4. Backfill bills water_mode & readings from legacy water_billing_type / prev_water_meter / curr_water_meter.
+	if hasColumn(db, "bills", "water_billing_type") {
+		if _, err := db.Exec(`
+			UPDATE bills
+			SET water_mode = CASE WHEN UPPER(COALESCE(water_billing_type, '')) = 'METER' THEN 'unit' ELSE 'fixed' END,
+				water_prev_reading = COALESCE(prev_water_meter, 0),
+				water_curr_reading = COALESCE(curr_water_meter, 0)
+			WHERE water_prev_reading = 0 AND water_curr_reading = 0
+				AND (UPPER(COALESCE(water_billing_type, '')) = 'METER' OR prev_water_meter > 0 OR curr_water_meter > 0)`); err != nil {
+			return err
+		}
+	}
+	// 5. Backfill tenant utility defaults from legacy properties & tenant columns.
+	if hasColumn(db, "properties", "electricity_rate") {
+		if _, err := db.Exec(`
+			UPDATE tenants
+			SET eb_rate = COALESCE((SELECT p.electricity_rate FROM properties p WHERE p.id = tenants.property_id), 0)
+			WHERE eb_rate = 0 AND property_id IS NOT NULL`); err != nil {
+			return err
+		}
+	}
+	if hasColumn(db, "properties", "water_charge") {
+		if _, err := db.Exec(`
+			UPDATE tenants
+			SET water_fixed = COALESCE((SELECT p.water_charge FROM properties p WHERE p.id = tenants.property_id), 0),
+				water_rate = COALESCE((SELECT p.water_rate FROM properties p WHERE p.id = tenants.property_id), 0),
+				water_mode = CASE
+					WHEN UPPER(COALESCE((SELECT p.water_billing_type FROM properties p WHERE p.id = tenants.property_id), '')) = 'METER' THEN 'unit'
+					ELSE COALESCE(NULLIF(water_mode, ''), 'fixed')
+				END
+			WHERE water_fixed = 0 AND water_rate = 0 AND property_id IS NOT NULL`); err != nil {
+			return err
+		}
+	}
+	if hasColumn(db, "properties", "maintenance_charge") {
+		if _, err := db.Exec(`
+			UPDATE tenants
+			SET maintenance_charge = COALESCE((SELECT p.maintenance_charge FROM properties p WHERE p.id = tenants.property_id), 0)
+			WHERE maintenance_charge = 0 AND property_id IS NOT NULL`); err != nil {
+			return err
+		}
+	}
+	if hasColumn(db, "tenants", "initial_elec_meter") {
+		if _, err := db.Exec(`
+			UPDATE tenants
+			SET eb_last_reading = COALESCE(
+				(SELECT b.eb_curr_reading FROM bills b WHERE b.tenant_id = tenants.id AND b.deleted_at IS NULL ORDER BY b.billing_month DESC, b.id DESC LIMIT 1),
+				COALESCE(initial_elec_meter, 0)
+			)
+			WHERE eb_last_reading = 0`); err != nil {
+			return err
+		}
+	}
+	if hasColumn(db, "tenants", "initial_water_meter") {
+		if _, err := db.Exec(`
+			UPDATE tenants
+			SET water_last_reading = COALESCE(
+				(SELECT b.water_curr_reading FROM bills b WHERE b.tenant_id = tenants.id AND b.deleted_at IS NULL ORDER BY b.billing_month DESC, b.id DESC LIMIT 1),
+				COALESCE(initial_water_meter, 0)
+			)
+			WHERE water_last_reading = 0`); err != nil {
+			return err
+		}
+	}
+	// 6. If legacy expenses.property_id is NOT NULL, relax it so general (NULL) expenses work.
+	if err := relaxExpensesPropertyNotNull(db); err != nil {
+		return err
+	}
+	// 7. Link any un-carried prior unpaid bills when a newer bill for the same tenant has previous_balance > 0.
+	if _, err := db.Exec(`
+		UPDATE bills
+		SET carried_to_bill_id = (
+			SELECT b2.id FROM bills b2
+			WHERE b2.tenant_id = bills.tenant_id
+				AND b2.deleted_at IS NULL
+				AND b2.billing_month > bills.billing_month
+				AND b2.previous_balance > 0
+			ORDER BY b2.billing_month ASC, b2.id ASC
+			LIMIT 1
+		)
+		WHERE deleted_at IS NULL
+			AND carried_to_bill_id IS NULL
+			AND total_amount > paid_amount
+			AND EXISTS (
+				SELECT 1 FROM bills b2
+				WHERE b2.tenant_id = bills.tenant_id
+					AND b2.deleted_at IS NULL
+					AND b2.billing_month > bills.billing_month
+					AND b2.previous_balance > 0
+			)`); err != nil {
+		return err
+	}
+	return nil
 }
 
-func extractColumnName(migration string) string {
-	parts := strings.Split(migration, "ADD COLUMN ")
-	if len(parts) < 2 {
+func relaxExpensesPropertyNotNull(db *DB) error {
+	rows, err := db.Query(`PRAGMA table_info(expenses)`)
+	if err != nil {
+		return nil
+	}
+	var propNotNull bool
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err == nil {
+			if name == "property_id" && notnull == 1 {
+				propNotNull = true
+			}
+		}
+	}
+	rows.Close()
+	if !propNotNull {
+		return nil
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	stmts := []string{
+		`CREATE TABLE expenses_new (
+			id             INTEGER PRIMARY KEY AUTOINCREMENT,
+			property_id    INTEGER,
+			title          TEXT NOT NULL,
+			category       TEXT NOT NULL,
+			amount         REAL NOT NULL DEFAULT 0,
+			expense_date   TEXT NOT NULL,
+			paid_to        TEXT,
+			payment_method TEXT,
+			notes          TEXT,
+			created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+			deleted_at     TEXT,
+			FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL
+		)`,
+		`INSERT INTO expenses_new (id, property_id, title, category, amount, expense_date, paid_to, payment_method, notes, created_at, deleted_at)
+		 SELECT id, property_id, title, category, amount, expense_date, paid_to, payment_method, notes, created_at, deleted_at FROM expenses`,
+		`DROP TABLE expenses`,
+		`ALTER TABLE expenses_new RENAME TO expenses`,
+		`CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date)`,
+		`CREATE INDEX IF NOT EXISTS idx_expenses_property ON expenses(property_id, deleted_at)`,
+	}
+	for _, s := range stmts {
+		if _, err := tx.Exec(s); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Now returns current time in RFC3339 for consistent timestamps.
+func Now() string {
+	return time.Now().UTC().Format(time.RFC3339)
+}
+
+// DefaultDBPath returns the default per-user SQLite database file path.
+func DefaultDBPath() string {
+	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+		return filepath.Join(xdg, "rentbill", "rentbill.db")
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".local", "share", "rentbill", "rentbill.db")
+	}
+	return filepath.Join("data", "rentbill.db")
+}
+
+// ResolveConfigDBPathFile returns the file path storing the user-configured DB path.
+func ResolveConfigDBPathFile() string {
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		return filepath.Join(xdg, "rentbill", "db_path")
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".config", "rentbill", "db_path")
+	}
+	return filepath.Join("data", "db_path")
+}
+
+// ReadSavedDBPath reads a persisted custom DB path if configured.
+func ReadSavedDBPath() string {
+	b, err := os.ReadFile(ResolveConfigDBPathFile())
+	if err != nil {
 		return ""
 	}
-	rest := strings.TrimSpace(parts[1])
-	fields := strings.Fields(rest)
-	if len(fields) > 0 {
-		return fields[0]
+	return strings.TrimSpace(string(b))
+}
+
+// SaveDBPath persists a custom DB path to the config file.
+func SaveDBPath(dbPath string) error {
+	cfgFile := ResolveConfigDBPathFile()
+	if err := os.MkdirAll(filepath.Dir(cfgFile), 0o755); err != nil {
+		return err
 	}
-	return ""
+	return os.WriteFile(cfgFile, []byte(strings.TrimSpace(dbPath)+"\n"), 0o644)
+}
+
+// ClearSavedDBPath removes the saved custom DB path override.
+func ClearSavedDBPath() error {
+	err := os.Remove(ResolveConfigDBPathFile())
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+// CopyDatabaseTo checkpoints WAL and writes a clean atomic copy of db to destPath.
+func CopyDatabaseTo(db *DB, destPath string) error {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return fmt.Errorf("create destination directory: %w", err)
+	}
+	_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	if _, err := db.Exec(`VACUUM INTO ?`, destPath); err != nil {
+		return fmt.Errorf("copy database: %w", err)
+	}
+	return nil
 }

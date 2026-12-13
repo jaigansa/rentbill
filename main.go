@@ -2,19 +2,14 @@ package main
 
 import (
 	"context"
-	"embed"
-	"encoding/json"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"syscall"
 	"time"
 
@@ -23,362 +18,171 @@ import (
 	"rentbill/internal/gui"
 )
 
-// Version is set at compile time via -ldflags="-X main.Version=..."
-var Version = "1.0.0"
+const (
+	defaultPort   = "8080"
+	defaultHost   = "127.0.0.1"
+	appName       = "rentbill"
+	version       = "1.0.0"
+	shutdownGrace = 10 * time.Second
+	httpTimeout   = 15 * time.Second
+)
 
-//go:embed public/*
-var publicFS embed.FS
+var (
+	port        string
+	host        string
+	share       bool
+	lan         bool
+	allowRemote bool
+	token       string
+	dbPath      string
+	server      bool
+	kiosk       bool
+	resetPIN    bool
+	showVer     bool
+)
 
-// getDefaultDBPath resolves the persistent database location following XDG standards
-func getDefaultDBPath() string {
-	if envPath := os.Getenv("RENTBILL_DB_PATH"); envPath != "" {
-		return envPath
-	}
-
-	// 1. If running in a repository or directory with an existing local database, prioritize it
-	if _, err := os.Stat(filepath.Join("data", "rentbill.db")); err == nil {
-		return filepath.Join("data", "rentbill.db")
-	}
-	if _, err := os.Stat("rentbill.db"); err == nil {
-		return "rentbill.db"
-	}
-
-	// 2. Standard XDG / OS persistent data directory
-	// Linux / BSD: ~/.local/share/rentbill/rentbill.db
-	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
-		dataHome := os.Getenv("XDG_DATA_HOME")
-		if dataHome == "" {
-			if home, err := os.UserHomeDir(); err == nil {
-				dataHome = filepath.Join(home, ".local", "share")
-			}
-		}
-		if dataHome != "" {
-			return filepath.Join(dataHome, "rentbill", "rentbill.db")
-		}
-	} else if runtime.GOOS == "darwin" {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, "Library", "Application Support", "rentbill", "rentbill.db")
-		}
-	} else if runtime.GOOS == "windows" {
-		if appData := os.Getenv("APPDATA"); appData != "" {
-			return filepath.Join(appData, "RentBill", "rentbill.db")
-		}
-	}
-
-	return filepath.Join("data", "rentbill.db")
-}
-
-// tryConnectRunningInstance checks if a RentBill server is already running on the given port
-func tryConnectRunningInstance(port string) (string, bool) {
-	client := &http.Client{Timeout: 600 * time.Millisecond}
-	apiURL := fmt.Sprintf("http://127.0.0.1:%s/api/network/info", port)
-
-	resp, err := client.Get(apiURL)
-	if err == nil {
-		defer resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
-			var info struct {
-				LocalURL string `json:"local_url"`
-			}
-			if err := json.NewDecoder(resp.Body).Decode(&info); err == nil && info.LocalURL != "" {
-				return info.LocalURL, true
-			}
-			return fmt.Sprintf("http://127.0.0.1:%s/", port), true
-		}
-		// When security token is active on the running instance, 403 Forbidden confirms RentBill is listening
-		if resp.StatusCode == http.StatusForbidden {
-			return fmt.Sprintf("http://127.0.0.1:%s/", port), true
-		}
-	}
-
-	// Secondary check: verify health endpoint
-	respHealth, errHealth := client.Get(fmt.Sprintf("http://127.0.0.1:%s/api/health", port))
-	if errHealth == nil {
-		defer respHealth.Body.Close()
-		if respHealth.StatusCode == http.StatusOK {
-			return fmt.Sprintf("http://127.0.0.1:%s/", port), true
-		}
-	}
-
-	// Tertiary check: verify HTML shell
-	respRoot, errRoot := client.Get(fmt.Sprintf("http://127.0.0.1:%s/", port))
-	if errRoot == nil {
-		defer respRoot.Body.Close()
-		if respRoot.StatusCode == http.StatusOK && strings.Contains(respRoot.Header.Get("Content-Security-Policy"), "rentbill") {
-			return fmt.Sprintf("http://127.0.0.1:%s/", port), true
-		}
-	}
-
-	return "", false
+func init() {
+	flag.StringVar(&port, "port", defaultPort, "HTTP server port")
+	flag.StringVar(&host, "host", defaultHost, "HTTP server host")
+	flag.BoolVar(&share, "share", false, "bind 0.0.0.0 for LAN sharing")
+	flag.BoolVar(&lan, "lan", false, "alias for -share")
+	flag.BoolVar(&allowRemote, "allow-remote", false, "alias for -share")
+	flag.StringVar(&token, "token", "", "app token for API authentication")
+	flag.StringVar(&dbPath, "db-path", "", "path to SQLite database file")
+	flag.BoolVar(&server, "server", false, "headless server mode, no GUI window")
+	flag.BoolVar(&kiosk, "kiosk", false, "launch Chromium in kiosk mode")
+	flag.BoolVar(&resetPIN, "reset-pin", false, "reset/disable PIN and exit")
+	flag.BoolVar(&showVer, "version", false, "print version and exit")
 }
 
 func main() {
-	// Set India timezone for all date/time operations
-	loc, err := time.LoadLocation("Asia/Kolkata")
-	if err != nil {
-		log.Printf("⚠️  Could not load Asia/Kolkata timezone: %v, using system local", err)
-	} else {
-		time.Local = loc
-	}
-
-	defaultDB := getDefaultDBPath()
-
-	defaultPort := os.Getenv("PORT")
-	if defaultPort == "" {
-		defaultPort = "8080"
-	}
-
-	// CLI Flags
-	portFlag := flag.String("port", defaultPort, "Static HTTP port to listen on (default: 8080)")
-	hostFlag := flag.String("host", "", "Bind host address (default: 127.0.0.1 for local, 0.0.0.0 for LAN share)")
-	shareFlag := flag.Bool("share", false, "Share RentBill over local network (Wi-Fi access for mobile phones)")
-	flag.BoolVar(shareFlag, "lan", false, "Share RentBill over local network (alias)")
-	tokenFlag := flag.String("token", "", "Optional custom security token (enforces token authentication on all API requests)")
-	dbPath := flag.String("db-path", defaultDB, "Path to SQLite database file")
-	serverMode := flag.Bool("server", false, "Run as headless background server (without desktop GUI window)")
-	flag.BoolVar(serverMode, "headless", false, "Run as headless background server (alias)")
-	flag.BoolVar(serverMode, "no-gui", false, "Run without desktop GUI (alias)")
-	allowRemote := flag.Bool("allow-remote", false, "Allow external non-localhost network connections (alias for -share)")
-	resetPIN := flag.Bool("reset-pin", false, "Reset and disable the 4-digit security PIN")
-	showVersion := flag.Bool("version", false, "Print version and exit")
-	flag.BoolVar(showVersion, "v", false, "Print version and exit (shorthand)")
-
-	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "RentBill - Local Pure Go GUI Desktop Application\n\n")
-		fmt.Fprintf(os.Stderr, "Usage: rentbill [options]\n\nOptions:\n")
-		flag.PrintDefaults()
-	}
-
 	flag.Parse()
 
-	if *showVersion {
-		fmt.Printf("RentBill v%s (%s/%s, pure Go, CGO_ENABLED=0)\n", Version, runtime.GOOS, runtime.GOARCH)
-		return
+	if showVer {
+		fmt.Printf("%s version %s\n", appName, version)
+		os.Exit(0)
 	}
 
-	// Ensure database directory exists
-	if dir := filepath.Dir(*dbPath); dir != "." && dir != "" {
-		_ = os.MkdirAll(dir, 0755)
+	isRemote := share || lan || allowRemote
+	effectiveHost := host
+	if isRemote {
+		effectiveHost = "0.0.0.0"
 	}
 
-	// Initialize Pure Go SQLite Database
-	db, err := database.InitDB(*dbPath)
+	addr := net.JoinHostPort(effectiveHost, port)
+	localHost := effectiveHost
+	if localHost == "0.0.0.0" || localHost == "::" {
+		localHost = "127.0.0.1"
+	}
+	localAddr := net.JoinHostPort(localHost, port)
+	launchURL := buildLaunchURL(localAddr, token, kiosk)
+
+	// Check if an instance is already running on this port (skip if -reset-pin).
+	if !resetPIN && tryConnectRunningInstance(localAddr) {
+		log.Printf("%s is already running on %s", appName, localAddr)
+		if !server {
+			gui.LaunchWindow(launchURL, kiosk)
+		}
+		os.Exit(0)
+	}
+
+	dsn := resolveDBPath(dbPath)
+	db, err := database.InitDB(dsn)
 	if err != nil {
-		log.Fatalf("❌ Database initialization failed: %v", err)
-	}
-	defer db.Close()
-
-	// Reclaim space on startup
-	if _, err := db.Exec("VACUUM"); err != nil {
-		log.Printf("⚠️  Startup VACUUM: %v", err)
+		log.Fatalf("failed to initialize database: %v", err)
 	}
 
-	log.Printf("✅ Database initialized: %s", *dbPath)
-
-	// Emergency PIN Reset CLI Flag (--reset-pin)
-	if *resetPIN {
-		if err := db.DisablePIN(); err != nil {
-			log.Fatalf("❌ Failed to reset PIN: %v", err)
+	if resetPIN {
+		if err := database.DisablePIN(db); err != nil {
+			_ = db.Close()
+			log.Fatalf("failed to reset PIN: %v", err)
 		}
-		fmt.Println("======================================================")
-		fmt.Println("  🔓 4-Digit Security PIN has been RESET and disabled!")
-		fmt.Println("======================================================")
-		return
+		_ = db.Close()
+		fmt.Println("PIN disabled successfully")
+		os.Exit(0)
 	}
 
-	// Determine Mode: GUI Desktop App vs Headless Server
-	isDesktop := gui.IsDesktopAvailable()
-	isGUIMode := !*serverMode && isDesktop
-	isLANShared := *shareFlag || *allowRemote
-
-	// Configure network binding (Static port across all modes)
-	bindPort := *portFlag
-	if bindPort == "" {
-		bindPort = defaultPort
-	}
-
-	bindHost := *hostFlag
-	if bindHost == "" {
-		if isLANShared {
-			bindHost = "0.0.0.0" // Allow devices on local network / Wi-Fi
-		} else {
-			bindHost = "127.0.0.1" // Strict local loopback protection
+	srv := api.NewServer(db)
+	defer func() {
+		if activeDB := srv.GetDB(); activeDB != nil {
+			_ = activeDB.Close()
 		}
+	}()
+	srv.SetDBInfo(dsn, dbPath != "" || os.Getenv("RENTBILL_DB_PATH") != "")
+	srv.SetStaticFS(getPublicFS())
+	srv.SetLocalAppToken(token)
+	if isRemote {
+		srv.SetAllowRemote(true)
 	}
-
-	// In GUI Desktop mode: check if RentBill is already running on the target port
-	if isGUIMode {
-		if existingURL, ok := tryConnectRunningInstance(bindPort); ok {
-			fmt.Printf("🚀 RentBill is already running. Connecting GUI window to %s\n", existingURL)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-
-			session, err := gui.LaunchWindow(ctx, existingURL)
-			if err != nil {
-				_ = gui.OpenInDefaultBrowser(existingURL)
-				return
-			}
-			_ = session.Wait()
-			return
-		}
+	var lanURLs []string
+	if isRemote {
+		lanURLs = detectLANURLs(port)
 	}
-
-	// Security Token: only enforce when explicitly provided by the user via -token flag.
-	// For normal local desktop GUI and server operations, Zero-Trust is enforced via
-	// strict Anti-CSRF Origin/Referer checks, Anti-DNS-Rebinding Host validation,
-	// Content-Security-Policy, and the 4-digit PIN authentication system.
-	appToken := *tokenFlag
-
-	// Strip 'public' prefix from embedded filesystem
-	subFS, err := fs.Sub(publicFS, "public")
-	if err != nil {
-		log.Fatalf("❌ Failed to load embedded assets: %v", err)
-	}
-
-	// Create API Server & Register Routes
-	server := api.NewServer(db)
-	server.SetLocalAppToken(appToken)
-	server.SetAllowRemote(isLANShared)
+	srv.SetNetworkInfo(effectiveHost, port, lanURLs)
 
 	mux := http.NewServeMux()
-	api.RegisterRoutes(mux, server, subFS)
+	api.RegisterRoutes(srv, mux)
 
-	// Wrap entire router with security middleware (Anti-CSRF, Anti-DNS-Rebinding, Token Auth)
-	secureHandler := server.SecurityMiddleware(mux)
-
-	// Start TCP listener (with automatic fallback to available port in GUI desktop mode)
-	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%s", bindHost, bindPort))
-	if err != nil {
-		if isGUIMode && *portFlag == defaultPort {
-			// Auto-fallback for desktop mode if default port 8080 is blocked by other non-RentBill software
-			listener, err = net.Listen("tcp", fmt.Sprintf("%s:0", bindHost))
-		}
-		if err != nil {
-			log.Fatalf("❌ Failed to bind to %s:%s: %v\n💡 If port %s is already in use by another app, choose a different port using '-port <number>' (e.g., ./rentbill -port 8085) or set PORT=8085.", bindHost, bindPort, err, bindPort)
-		}
-	}
-	defer listener.Close()
-
-	assignedPort := listener.Addr().(*net.TCPAddr).Port
-	var localURL string
-	if appToken != "" {
-		localURL = fmt.Sprintf("http://127.0.0.1:%d/?token=%s", assignedPort, appToken)
-	} else {
-		localURL = fmt.Sprintf("http://127.0.0.1:%d/", assignedPort)
-	}
-
-	// Detect LAN IPs for mobile sharing
-	var lanURLs []string
-	for _, ip := range getLocalIPs() {
-		if appToken != "" {
-			lanURLs = append(lanURLs, fmt.Sprintf("http://%s:%d/?token=%s", ip, assignedPort, appToken))
-		} else {
-			lanURLs = append(lanURLs, fmt.Sprintf("http://%s:%d/", ip, assignedPort))
-		}
-	}
-	server.SetNetworkInfo(assignedPort, lanURLs, isLANShared)
+	handler := api.SecurityMiddleware(mux, effectiveHost, isRemote)
 
 	httpServer := &http.Server{
-		Handler:      secureHandler,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: httpTimeout,
+		ReadTimeout:       httpTimeout,
+		WriteTimeout:      httpTimeout,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	go func() {
-		if err := httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("❌ Server error: %v", err)
+		log.Printf("%s v%s listening on http://%s", appName, version, localAddr)
+		for _, u := range lanURLs {
+			log.Printf("LAN access: %s", u)
+		}
+		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("HTTP server error: %v", err)
 		}
 	}()
 
-	// Graceful shutdown channel
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
-	// Handle GUI Mode vs Server Mode
-	if isGUIMode {
-		engine := gui.FindBrowserEngine()
-		fmt.Println("======================================================")
-		fmt.Printf("    🏠  RentBill v%s - Local Pure Go GUI App\n", Version)
-		fmt.Println("======================================================")
-		fmt.Println("  • Application:   Local Native Desktop Window")
-		if engine != "" {
-			fmt.Printf("  • GUI Engine:    %s (Native App Mode)\n", filepath.Base(engine))
-		} else {
-			fmt.Println("  • GUI Engine:    Default OS Browser (Secured)")
-		}
-		fmt.Printf("  • Static Port:   %d (http://127.0.0.1:%d)\n", assignedPort, assignedPort)
-		if isLANShared {
-			fmt.Println("  • LAN Sharing:   ✅ ACTIVE (Accessible on Wi-Fi)")
-			for _, u := range lanURLs {
-				fmt.Printf("  • Mobile URL:    %s\n", u)
-			}
-		} else {
-			fmt.Println("  • LAN Sharing:   🔒 Disabled (Local Desktop Loopback Only)")
-			fmt.Println("  • Tip:           Run with '-share' to enable mobile phone access")
-		}
-		if appToken != "" {
-			fmt.Println("  • Security:      Zero-Trust Token Auth (Anti-CSRF / Anti-Rebinding)")
-		} else {
-			fmt.Println("  • Security:      Zero-Trust Protected (Anti-CSRF / Rebinding / PIN)")
-		}
-		fmt.Printf("  • Database:      %s (Pure Go SQLite)\n", *dbPath)
-		fmt.Println("======================================================")
-		fmt.Println("  💡 Tip: Close the RentBill desktop window to exit.")
-		fmt.Println("======================================================")
-
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-
-		session, err := gui.LaunchWindow(ctx, localURL)
-		if err != nil {
-			log.Printf("⚠️ Could not open native app window: %v. Opening default browser...", err)
-			_ = gui.OpenInDefaultBrowser(localURL)
-		} else {
-			// When user closes the GUI window, trigger graceful shutdown of backend
-			go func() {
-				_ = session.Wait()
-				select {
-				case stop <- os.Interrupt:
-				default:
-				}
-			}()
-			defer session.Close()
-		}
-	} else {
-		// Server / Headless Mode
-		fmt.Println("======================================================")
-		fmt.Printf("    🏠  RentBill v%s - Server Mode\n", Version)
-		fmt.Println("======================================================")
-		fmt.Printf("  • Static Port:   %d\n", assignedPort)
-		fmt.Printf("  • Bind Address:  %s:%d\n", bindHost, assignedPort)
-		fmt.Printf("  • Local URL:     %s\n", localURL)
-		if isLANShared {
-			fmt.Println("  • LAN Sharing:   ✅ ACTIVE")
-			for _, u := range lanURLs {
-				fmt.Printf("  • Mobile / LAN:  %s\n", u)
-			}
-		} else {
-			fmt.Println("  • LAN Sharing:   🔒 Loopback only (run with '-share' to enable)")
-		}
-		fmt.Printf("  • Database:      %s\n", *dbPath)
-		fmt.Println("======================================================")
+	if !server {
+		gui.LaunchWindow(launchURL, kiosk)
 	}
 
-	<-stop
-	fmt.Println("\n🛑 Shutting down RentBill GUI & cleaning up...")
-	ctxShut, cancelShut := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancelShut()
-	_ = httpServer.Shutdown(ctxShut)
-	fmt.Println("👋 Bye!")
+	<-sigChan
+	log.Println("shutting down...")
+
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+
+	if err := httpServer.Shutdown(ctx); err != nil {
+		log.Printf("server shutdown error: %v", err)
+	}
+
+	log.Println("rentbill stopped")
 }
 
-// getLocalIPs returns non-loopback IPv4 addresses
-func getLocalIPs() []string {
-	var ips []string
+func buildLaunchURL(addr, appToken string, isKiosk bool) string {
+	u := "http://" + addr
+	sep := "?"
+	if isKiosk {
+		u += sep + "kiosk=1"
+		sep = "&"
+	}
+	if appToken != "" {
+		u += sep + "token=" + appToken
+	}
+	return u
+}
+
+func detectLANURLs(port string) []string {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return ips
+		return nil
 	}
+	var urls []string
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
@@ -387,21 +191,62 @@ func getLocalIPs() []string {
 		if err != nil {
 			continue
 		}
-		for _, addr := range addrs {
-			var ip net.IP
-			switch v := addr.(type) {
-			case *net.IPNet:
-				ip = v.IP
-			case *net.IPAddr:
-				ip = v.IP
+		for _, a := range addrs {
+			ipNet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
 			}
+			ip := ipNet.IP.To4()
 			if ip == nil || ip.IsLoopback() {
 				continue
 			}
-			if ip4 := ip.To4(); ip4 != nil {
-				ips = append(ips, ip4.String())
-			}
+			urls = append(urls, "http://"+net.JoinHostPort(ip.String(), port))
 		}
 	}
-	return ips
+	return urls
+}
+
+func tryConnectRunningInstance(addr string) bool {
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+func resolveDBPath(dbPath string) string {
+	if dbPath != "" {
+		if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err == nil {
+			return dbPath
+		}
+		return dbPath
+	}
+
+	if envPath := os.Getenv("RENTBILL_DB_PATH"); envPath != "" {
+		if err := os.MkdirAll(filepath.Dir(envPath), 0o755); err == nil {
+			return envPath
+		}
+		return envPath
+	}
+
+	if savedPath := database.ReadSavedDBPath(); savedPath != "" {
+		if err := os.MkdirAll(filepath.Dir(savedPath), 0o755); err == nil {
+			return savedPath
+		}
+	}
+
+	return defaultUserDBPath()
+}
+
+func defaultUserDBPath() string {
+	p := database.DefaultDBPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err == nil {
+		return p
+	}
+	localPath := filepath.Join("data", appName+".db")
+	if err := os.MkdirAll("data", 0o755); err == nil {
+		return localPath
+	}
+	return appName + ".db"
 }

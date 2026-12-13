@@ -1,816 +1,694 @@
 package database_test
 
 import (
-	"os"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"rentbill/internal/database"
+	"rentbill/internal/database/queries"
 )
 
-func setupTestDB(t *testing.T) (*database.DB, func()) {
+func setupTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	tempDir, err := os.MkdirTemp("", "rentbill_test_*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "test.db")
 
-	dbPath := filepath.Join(tempDir, "test_rentbill.db")
 	db, err := database.InitDB(dbPath)
 	if err != nil {
-		os.RemoveAll(tempDir)
-		t.Fatalf("failed to init db: %v", err)
+		t.Fatalf("failed to init test DB: %v", err)
 	}
-
-	cleanup := func() {
-		db.Close()
-		os.RemoveAll(tempDir)
-	}
-
-	return db, cleanup
+	t.Cleanup(func() { _ = db.Close() })
+	return db
 }
 
-func TestTenantPreferredChannelAndQueries(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+func futureDate(days int) string {
+	return time.Now().AddDate(0, 0, days).Format("2006-01-02")
+}
 
-	// 1. Create a Property
-	propID, err := db.CreateProperty(&database.Property{
-		Name:            "Flat 101",
-		Address:         "123 Green Avenue",
-		UnitType:        "Apartment",
-		DefaultRent:     12000,
-		ElectricityRate: 9.5,
-	})
+func currentMonth() string {
+	return time.Now().Format("2006-01")
+}
+
+func TestCreatePropertyAndTenant(t *testing.T) {
+	db := setupTestDB(t)
+
+	prop, err := queries.CreateProperty(db, "Green Apartments", "Flat 3B, MG Road", 8000.0)
 	if err != nil {
-		t.Fatalf("failed creating property: %v", err)
+		t.Fatalf("create property: %v", err)
+	}
+	if prop.ID == 0 {
+		t.Fatal("expected property ID")
+	}
+	if prop.Name != "Green Apartments" {
+		t.Errorf("expected name 'Green Apartments', got %s", prop.Name)
 	}
 
-	// 2. Create Tenant with SMS_RCS preferred channel and opening arrear
-	tenantID, err := db.CreateTenant(&database.Tenant{
-		Name:             "Vikram Kumar",
-		Phone:            "9876543210",
-		Email:            "vikram@example.com",
-		PropertyID:       &propID,
-		SecurityDeposit:  30000,
-		OpeningArrear:    2500.50,
-		MoveInDate:       "2026-01-01",
-		PreferredChannel: "SMS_RCS",
-		IsActive:         true,
-	})
+	tenant, err := queries.CreateTenant(db, "Ramesh Kumar", "9876543210", "ramesh@example.com", prop.ID, 8000.0, "2026-01-01", 10000.0, 0.0, true)
 	if err != nil {
-		t.Fatalf("failed creating tenant: %v", err)
+		t.Fatalf("create tenant: %v", err)
 	}
-
-	// 3. Retrieve Tenant and verify PreferredChannel and OpeningArrear
-	retrieved, err := db.GetTenantByID(tenantID)
-	if err != nil {
-		t.Fatalf("failed retrieving tenant: %v", err)
+	if tenant.ID == 0 {
+		t.Fatal("expected tenant ID")
 	}
-	if retrieved.PreferredChannel != "SMS_RCS" {
-		t.Errorf("expected preferred_channel to be 'SMS_RCS', got '%s'", retrieved.PreferredChannel)
-	}
-	if retrieved.OpeningArrear != 2500.50 {
-		t.Errorf("expected opening_arrear to be 2500.50, got '%f'", retrieved.OpeningArrear)
-	}
-	if retrieved.TotalDue != 2500.50 {
-		t.Errorf("expected total_due to be 2500.50 before bills, got '%f'", retrieved.TotalDue)
-	}
-	if retrieved.Name != "Vikram Kumar" {
-		t.Errorf("expected name 'Vikram Kumar', got '%s'", retrieved.Name)
-	}
-
-	// 3b. Verify Tenant Ledger reflects opening arrear before any bills exist
-	preBillLedger, err := db.GetTenantLedger(tenantID)
-	if err != nil {
-		t.Fatalf("failed getting tenant ledger: %v", err)
-	}
-	if preBillLedger.CurrentBalance != 2500.50 {
-		t.Errorf("expected ledger current balance to be 2500.50, got %f", preBillLedger.CurrentBalance)
-	}
-	if len(preBillLedger.Entries) != 1 || preBillLedger.Entries[0].Debit != 2500.50 {
-		t.Errorf("expected 1 opening arrear entry in ledger, got %v", preBillLedger.Entries)
-	}
-
-	// 4. Update Tenant to WHATSAPP preferred channel and update opening arrear
-	retrieved.PreferredChannel = "WHATSAPP"
-	retrieved.OpeningArrear = 3000.00
-	if err := db.UpdateTenant(retrieved); err != nil {
-		t.Fatalf("failed updating tenant: %v", err)
-	}
-
-	updated, err := db.GetTenantByID(tenantID)
-	if err != nil {
-		t.Fatalf("failed getting updated tenant: %v", err)
-	}
-	if updated.PreferredChannel != "WHATSAPP" {
-		t.Errorf("expected preferred_channel to be 'WHATSAPP', got '%s'", updated.PreferredChannel)
-	}
-	if updated.OpeningArrear != 3000.00 {
-		t.Errorf("expected opening_arrear to be 3000.00, got '%f'", updated.OpeningArrear)
-	}
-
-	// 5. Create a Bill
-	billID, err := db.CreateBill(&database.Bill{
-		BillNumber:           "RB-202609-0001",
-		TenantID:             tenantID,
-		PropertyID:           propID,
-		BillingMonth:         "Sep 2026",
-		DueDate:              time.Now().AddDate(0, 1, 0).Format("2006-01-02"),
-		BaseRent:             12000,
-		PrevElectricityMeter: 100,
-		CurrElectricityMeter: 150,
-		ElectricityRate:      9.5,
-		ElectricityUnits:     50,
-		ElectricityAmount:    475,
-		TotalAmount:          12475,
-		Status:               "PENDING",
-	})
-	if err != nil {
-		t.Fatalf("failed creating bill: %v", err)
-	}
-
-	// 6. Record Partial Payment
-	_, err = db.RecordPayment(&database.Payment{
-		BillID:        billID,
-		Amount:        5000,
-		PaymentDate:   "2026-09-25",
-		PaymentMethod: "UPI",
-		ReferenceNo:   "UPI123456789",
-	})
-	if err != nil {
-		t.Fatalf("failed creating payment: %v", err)
-	}
-
-	// 7. Verify Bill status updated to PARTIAL and balance is accurate
-	bill, err := db.GetBillByID(billID)
-	if err != nil {
-		t.Fatalf("failed getting bill: %v", err)
-	}
-	if bill.Status != "PARTIAL" {
-		t.Errorf("expected status 'PARTIAL', got '%s'", bill.Status)
-	}
-	if bill.PaidAmount != 5000 {
-		t.Errorf("expected paid amount 5000, got %f", bill.PaidAmount)
-	}
-	if bill.BalanceAmount != 7475 {
-		t.Errorf("expected balance amount 7475, got %f", bill.BalanceAmount)
-	}
-
-	// 8. Test Backup & Restore preserves preferred_channel
-	backup, err := db.ExportBackup()
-	if err != nil {
-		t.Fatalf("failed exporting backup: %v", err)
-	}
-	if len(backup.Tenants) == 0 {
-		t.Fatalf("backup should contain at least 1 tenant")
-	}
-	if backup.Tenants[0].PreferredChannel != "WHATSAPP" {
-		t.Errorf("expected backup tenant preferred_channel 'WHATSAPP', got '%s'", backup.Tenants[0].PreferredChannel)
+	if tenant.PropertyID != prop.ID {
+		t.Errorf("expected property_id %d, got %d", prop.ID, tenant.PropertyID)
 	}
 }
 
-func TestPINAuthentication(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+func TestCreateBillAndPayment(t *testing.T) {
+	db := setupTestDB(t)
 
-	// Initial state: PIN should not be enabled
-	if db.IsPINEnabled() {
-		t.Errorf("expected PIN to be disabled initially")
-	}
+	prop, _ := queries.CreateProperty(db, "Test Property", "Addr", 5000.0)
+	tenant, _ := queries.CreateTenant(db, "Test Tenant", "1234567890", "t@example.com", prop.ID, 5000.0, "2026-01-01", 0.0, 0.0, true)
 
-	// Verify should return true if no PIN set
-	if !db.VerifyPIN("1234") {
-		t.Errorf("expected VerifyPIN to return true when PIN disabled")
+	bill, err := queries.CreateBill(db, tenant.ID, prop.ID, currentMonth(), futureDate(0), futureDate(10), 5000.0, 0.0, 0.0, "")
+	if err != nil {
+		t.Fatalf("create bill: %v", err)
 	}
-
-	// Invalid PIN tests
-	if err := db.SetPIN("123"); err == nil {
-		t.Errorf("expected error for 3-digit PIN")
+	if bill.TotalAmount != 5000.0 {
+		t.Errorf("expected total 5000, got %.2f", bill.TotalAmount)
 	}
-	if err := db.SetPIN("12345"); err == nil {
-		t.Errorf("expected error for 5-digit PIN")
-	}
-	if err := db.SetPIN("12a4"); err == nil {
-		t.Errorf("expected error for non-digit PIN")
+	if bill.Status != "DRAFT" {
+		t.Errorf("expected status DRAFT, got %s", bill.Status)
 	}
 
-	// Set valid PIN
-	if err := db.SetPIN("5678"); err != nil {
-		t.Fatalf("failed setting PIN: %v", err)
+	// Mark SENT and verify preserved before due date.
+	sentBill, err := queries.MarkBillSent(db, bill.ID)
+	if err != nil {
+		t.Fatalf("mark sent: %v", err)
 	}
-	if !db.IsPINEnabled() {
-		t.Errorf("expected PIN to be enabled after SetPIN")
-	}
-
-	// Verify PIN
-	if !db.VerifyPIN("5678") {
-		t.Errorf("expected VerifyPIN to succeed for correct PIN")
-	}
-	if db.VerifyPIN("0000") {
-		t.Errorf("expected VerifyPIN to fail for incorrect PIN")
+	if sentBill.Status != "SENT" {
+		t.Errorf("expected status SENT, got %s", sentBill.Status)
 	}
 
-	// Disable PIN
-	if err := db.DisablePIN(); err != nil {
-		t.Fatalf("failed disabling PIN: %v", err)
+	// Record payment.
+	payment, err := queries.RecordPayment(db, bill.ID, 5000.0, futureDate(0), "UPI", "upi123", "")
+	if err != nil {
+		t.Fatalf("record payment: %v", err)
 	}
-	if db.IsPINEnabled() {
-		t.Errorf("expected PIN to be disabled after DisablePIN")
+	if payment.Amount != 5000.0 {
+		t.Errorf("expected payment 5000, got %.2f", payment.Amount)
+	}
+
+	updatedBill, err := queries.GetBillByID(db, bill.ID)
+	if err != nil {
+		t.Fatalf("get bill: %v", err)
+	}
+	if updatedBill.Status != "PAID" {
+		t.Errorf("expected status PAID, got %s", updatedBill.Status)
+	}
+	if updatedBill.PaidAmount != 5000.0 {
+		t.Errorf("expected paid_amount 5000, got %.2f", updatedBill.PaidAmount)
 	}
 }
 
-func TestMultipleCoOccupants(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+func TestBatchCreateIdempotentAndBillNumbering(t *testing.T) {
+	db := setupTestDB(t)
 
-	tenant := &database.Tenant{
-		Name:  "Arun Kumar",
-		Phone: "9876543210",
-		Email: "arun@example.com",
-		CoOccupants: []database.CoOccupant{
-			{Name: "Priya Sharma", Phone: "9876543211"},
-			{Name: "Rahul Sharma", Phone: "9876543212"},
-		},
-		IsActive: true,
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 6000.0)
+	var entries []database.BatchBillEntry
+	for i := 1; i <= 5; i++ {
+		ten, err := queries.CreateTenant(db, fmt.Sprintf("Tenant %d", i), "111", "", prop.ID, 6000.0, "2026-01-01", 0.0, 0.0, true)
+		if err != nil {
+			t.Fatalf("create tenant %d: %v", i, err)
+		}
+		entries = append(entries, database.BatchBillEntry{TenantID: ten.ID, Rent: 6000.0})
 	}
 
-	id, err := db.CreateTenant(tenant)
+	created, skipped, err := queries.BatchCreateMonthlyBills(db, "2026-12", entries)
 	if err != nil {
-		t.Fatalf("failed creating tenant with multiple co-occupants: %v", err)
+		t.Fatalf("batch create: %v", err)
+	}
+	if len(created) != 5 {
+		t.Fatalf("expected 5 created bills, got %d", len(created))
+	}
+	if len(skipped) != 0 {
+		t.Fatalf("expected 0 skipped, got %d", len(skipped))
+	}
+	if created[4].BillNumber != "RB-202612-0005" {
+		t.Errorf("expected 5th bill number RB-202612-0005, got %s", created[4].BillNumber)
 	}
 
-	retrieved, err := db.GetTenantByID(id)
+	// Second run must skip all 5.
+	created2, skipped2, err := queries.BatchCreateMonthlyBills(db, "2026-12", entries)
 	if err != nil {
-		t.Fatalf("failed getting tenant: %v", err)
+		t.Fatalf("batch create again: %v", err)
 	}
-
-	if len(retrieved.CoOccupants) != 2 {
-		t.Fatalf("expected 2 co-occupants, got %d", len(retrieved.CoOccupants))
-	}
-	if retrieved.CoOccupants[0].Name != "Priya Sharma" || retrieved.CoOccupants[0].Phone != "9876543211" {
-		t.Errorf("co-occupant 0 mismatch: %+v", retrieved.CoOccupants[0])
-	}
-	if retrieved.CoOccupants[1].Name != "Rahul Sharma" || retrieved.CoOccupants[1].Phone != "9876543212" {
-		t.Errorf("co-occupant 1 mismatch: %+v", retrieved.CoOccupants[1])
-	}
-	if retrieved.CoOccupantName != "Priya Sharma" || retrieved.CoOccupantPhone != "9876543211" {
-		t.Errorf("expected legacy co-occupant fields to be populated from first occupant, got %s / %s", retrieved.CoOccupantName, retrieved.CoOccupantPhone)
-	}
-
-	// Update co-occupants
-	retrieved.CoOccupants = append(retrieved.CoOccupants, database.CoOccupant{
-		Name:  "Sneha Patel",
-		Phone: "9876543213",
-	})
-	if err := db.UpdateTenant(retrieved); err != nil {
-		t.Fatalf("failed updating tenant: %v", err)
-	}
-
-	updated, err := db.GetTenantByID(id)
-	if err != nil {
-		t.Fatalf("failed retrieving updated tenant: %v", err)
-	}
-	if len(updated.CoOccupants) != 3 {
-		t.Fatalf("expected 3 co-occupants after update, got %d", len(updated.CoOccupants))
-	}
-	if updated.CoOccupants[2].Name != "Sneha Patel" || updated.CoOccupants[2].Phone != "9876543213" {
-		t.Errorf("co-occupant 2 mismatch: %+v", updated.CoOccupants[2])
+	if len(created2) != 0 || len(skipped2) != 5 {
+		t.Errorf("expected 0 created and 5 skipped, got %d and %d", len(created2), len(skipped2))
 	}
 }
 
-func TestBillDiscount(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+func TestArrearsCarryForwardNoDoubleCounting(t *testing.T) {
+	db := setupTestDB(t)
 
-	propID, err := db.CreateProperty(&database.Property{
-		Name:        "Flat 202",
-		DefaultRent: 15000,
-	})
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 5000.0)
+	// Tenant with rent=0 inherits property.default_rent=5000, opening_arrear=1000.
+	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "t@example.com", prop.ID, 0.0, "2026-01-01", 2000.0, 1000.0, true)
+
+	// Month 1 (Oct): 5000 rent + 1000 opening_arrear = 6000. Pay 3000 -> unpaid 3000.
+	created1, _, err := queries.BatchCreateMonthlyBills(db, "2026-10", []database.BatchBillEntry{{TenantID: tenant.ID}})
 	if err != nil {
-		t.Fatalf("failed creating property: %v", err)
+		t.Fatalf("batch Oct: %v", err)
+	}
+	octBill := created1[0]
+	if octBill.Rent != 5000.0 || octBill.PreviousBalance != 1000.0 || octBill.TotalAmount != 6000.0 {
+		t.Fatalf("unexpected Oct bill: %+v", octBill)
+	}
+	if _, err := queries.RecordPayment(db, octBill.ID, 3000.0, "2026-10-10", "UPI", "u1", ""); err != nil {
+		t.Fatalf("pay Oct: %v", err)
 	}
 
-	tenantID, err := db.CreateTenant(&database.Tenant{
-		Name:       "Suresh Nair",
-		Phone:      "9876500000",
-		PropertyID: &propID,
-	})
+	// Month 2 (Nov): carries 3000 -> total 8000. Pay 0.
+	created2, _, err := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{{TenantID: tenant.ID}})
 	if err != nil {
-		t.Fatalf("failed creating tenant: %v", err)
+		t.Fatalf("batch Nov: %v", err)
+	}
+	novBill := created2[0]
+	if novBill.PreviousBalance != 3000.0 || novBill.TotalAmount != 8000.0 {
+		t.Fatalf("expected Nov prev=3000 total=8000, got prev=%.2f total=%.2f", novBill.PreviousBalance, novBill.TotalAmount)
 	}
 
-	// Create bill with discount: rent 15000, discount 1500 => total 13500
-	billID, err := db.CreateBill(&database.Bill{
-		TenantID:       tenantID,
-		PropertyID:     propID,
-		BillingMonth:   "2026-10",
-		DueDate:        time.Now().AddDate(0, 1, 0).Format("2006-01-02"),
-		BaseRent:       15000,
-		DiscountAmount: 1500,
-		DiscountReason: "Early bird concession",
-	})
+	// Check no double counting across arrears, dashboard, aging, ledger!
+	arrears, err := queries.GetUnpaidArrearsByTenant(db, tenant.ID)
 	if err != nil {
-		t.Fatalf("failed creating bill with discount: %v", err)
+		t.Fatalf("get arrears: %v", err)
+	}
+	if arrears != 8000.0 {
+		t.Errorf("expected arrears 8000 (not 11000), got %.2f", arrears)
 	}
 
-	b, err := db.GetBillByID(billID)
+	dash, _ := queries.GetDashboardSummary(db)
+	if dash.TotalOutstanding != 8000.0 {
+		t.Errorf("expected dashboard outstanding 8000, got %.2f", dash.TotalOutstanding)
+	}
+	if dash.OverdueBillsCount != 1 {
+		t.Errorf("expected 1 active overdue bill (Nov), got %d", dash.OverdueBillsCount)
+	}
+
+	ledger, err := queries.GetTenantLedger(db, tenant.ID)
 	if err != nil {
-		t.Fatalf("failed getting bill: %v", err)
+		t.Fatalf("get ledger: %v", err)
 	}
-	if b.DiscountAmount != 1500 {
-		t.Errorf("expected discount 1500, got %f", b.DiscountAmount)
-	}
-	if b.DiscountReason != "Early bird concession" {
-		t.Errorf("expected discount reason 'Early bird concession', got '%s'", b.DiscountReason)
-	}
-	if b.TotalAmount != 13500 {
-		t.Errorf("expected total amount 13500, got %f", b.TotalAmount)
+	if ledger.Outstanding != 8000.0 {
+		t.Errorf("expected ledger outstanding 8000, got %.2f", ledger.Outstanding)
 	}
 
-	// Test UpdateBill with adjusted discount
-	b.DiscountAmount = 2000
-	b.DiscountReason = "Special festival waiver"
-	if err := db.UpdateBill(b); err != nil {
-		t.Fatalf("failed updating bill: %v", err)
-	}
-
-	updated, err := db.GetBillByID(billID)
+	// Month 3 (Dec): carries 8000 -> total 13000. Pay full 13000!
+	created3, _, err := queries.BatchCreateMonthlyBills(db, "2026-12", []database.BatchBillEntry{{TenantID: tenant.ID}})
 	if err != nil {
-		t.Fatalf("failed getting updated bill: %v", err)
+		t.Fatalf("batch Dec: %v", err)
 	}
-	if updated.DiscountAmount != 2000 {
-		t.Errorf("expected discount 2000, got %f", updated.DiscountAmount)
+	decBill := created3[0]
+	if decBill.PreviousBalance != 8000.0 || decBill.TotalAmount != 13000.0 {
+		t.Fatalf("expected Dec prev=8000 total=13000, got prev=%.2f total=%.2f", decBill.PreviousBalance, decBill.TotalAmount)
 	}
-	if updated.TotalAmount != 13000 {
-		t.Errorf("expected total amount 13000, got %f", updated.TotalAmount)
+	if _, err := queries.RecordPayment(db, decBill.ID, 13000.0, "2026-12-05", "Bank", "b1", ""); err != nil {
+		t.Fatalf("pay Dec: %v", err)
+	}
+
+	dashAfter, _ := queries.GetDashboardSummary(db)
+	if dashAfter.TotalOutstanding != 0 || dashAfter.OverdueBillsCount != 0 {
+		t.Errorf("expected 0 outstanding and 0 overdue after full payment, got outstanding=%.2f overdue=%d",
+			dashAfter.TotalOutstanding, dashAfter.OverdueBillsCount)
 	}
 }
 
-func TestSessionLifecycleAndPIN(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+func TestPaymentUpdateFloatAndCarryPropagation(t *testing.T) {
+	db := setupTestDB(t)
 
-	// 1. Initial state: PIN disabled
-	if db.IsPINEnabled() {
-		t.Errorf("expected PIN to be disabled initially")
-	}
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 5000.0)
+	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "", prop.ID, 5000.0, "2026-01-01", 0, 0, true)
 
-	// 2. Set PIN
-	if err := db.SetPIN("4321"); err != nil {
-		t.Fatalf("failed setting PIN: %v", err)
-	}
-	if !db.IsPINEnabled() {
-		t.Errorf("expected PIN to be enabled")
-	}
-	if !db.VerifyPIN("4321") {
-		t.Errorf("expected PIN 4321 to be verified")
-	}
-	if db.VerifyPIN("0000") {
-		t.Errorf("expected wrong PIN 0000 to fail verification")
-	}
-
-	// 3. Create Session
-	token, err := db.CreateSession()
+	b1List, _, _ := queries.BatchCreateMonthlyBills(db, "2026-10", []database.BatchBillEntry{{TenantID: tenant.ID}})
+	p, err := queries.RecordPayment(db, b1List[0].ID, 1234.56, "2026-10-05", "UPI", "ref1", "")
 	if err != nil {
-		t.Fatalf("failed creating session: %v", err)
-	}
-	if len(token) != 64 {
-		t.Errorf("expected 64 character hex session token, got len %d", len(token))
+		t.Fatalf("record float payment: %v", err)
 	}
 
-	// 4. Validate Session
-	if !db.ValidateSession(token) {
-		t.Errorf("expected valid session token to pass validation")
-	}
-	if db.ValidateSession("invalid-token-12345") {
-		t.Errorf("expected invalid session token to fail validation")
+	b2List, _, _ := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{{TenantID: tenant.ID}})
+	if b2List[0].PreviousBalance != 3765.44 {
+		t.Fatalf("expected carried 3765.44, got %.2f", b2List[0].PreviousBalance)
 	}
 
-	// 5. Revoke Single Session (Logout)
-	if err := db.RevokeSession(token); err != nil {
-		t.Fatalf("failed revoking session: %v", err)
+	// Update earlier payment to 2000.56 -> should propagate to b2!
+	updatedP, err := queries.UpdatePayment(db, p.ID, 2000.56, "2026-10-05", "UPI", "ref1", "edited")
+	if err != nil {
+		t.Fatalf("update payment: %v", err)
 	}
-	if db.ValidateSession(token) {
-		t.Errorf("expected revoked session to fail validation")
+	if updatedP.Amount != 2000.56 {
+		t.Errorf("expected updated amount 2000.56, got %.2f", updatedP.Amount)
 	}
-
-	// 6. Multiple sessions and RevokeAllSessions
-	t1, _ := db.CreateSession()
-	t2, _ := db.CreateSession()
-	if !db.ValidateSession(t1) || !db.ValidateSession(t2) {
-		t.Errorf("expected both sessions to be valid")
+	b2Refreshed, _ := queries.GetBillByID(db, b2List[0].ID)
+	if b2Refreshed.PreviousBalance != 2999.44 {
+		t.Errorf("expected propagated prev balance 2999.44, got %.2f", b2Refreshed.PreviousBalance)
 	}
 
-	// Setting new PIN revokes all existing sessions
-	if err := db.SetPIN("9999"); err != nil {
-		t.Fatalf("failed setting new PIN: %v", err)
+	// Delete payment -> should propagate back to 5000.00!
+	if err := queries.DeletePayment(db, p.ID); err != nil {
+		t.Fatalf("delete payment: %v", err)
 	}
-	if db.ValidateSession(t1) || db.ValidateSession(t2) {
-		t.Errorf("expected previous sessions to be revoked on PIN change")
-	}
-
-	// Disabling PIN clears sessions and enables free access
-	if err := db.DisablePIN(); err != nil {
-		t.Fatalf("failed disabling PIN: %v", err)
-	}
-	if db.IsPINEnabled() {
-		t.Errorf("expected PIN to be disabled")
+	b2AfterDel, _ := queries.GetBillByID(db, b2List[0].ID)
+	if b2AfterDel.PreviousBalance != 5000.0 {
+		t.Errorf("expected propagated prev balance 5000.00 after delete, got %.2f", b2AfterDel.PreviousBalance)
 	}
 }
 
-func TestPaymentEditDeleteRecalculation(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+func TestSoftDeleteRestoresCarriedPriorBill(t *testing.T) {
+	db := setupTestDB(t)
 
-	propID, err := db.CreateProperty(&database.Property{
-		Name: "Unit A", UnitType: "Apartment", DefaultRent: 10000,
-	})
-	if err != nil {
-		t.Fatal(err)
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 5000.0)
+	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "t@example.com", prop.ID, 5000.0, "2026-01-01", 0.0, 0.0, true)
+
+	b1List, _, _ := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{{TenantID: tenant.ID}})
+	b2List, _, _ := queries.BatchCreateMonthlyBills(db, "2026-12", []database.BatchBillEntry{{TenantID: tenant.ID}})
+
+	// Soft-delete b2 -> b1 should be unlinked and become active outstanding again.
+	if err := queries.DeleteBill(db, b2List[0].ID); err != nil {
+		t.Fatalf("delete bill: %v", err)
 	}
-
-	tenantID, err := db.CreateTenant(&database.Tenant{
-		Name: "Alice", Phone: "9999988888", PropertyID: &propID,
-	})
-	if err != nil {
-		t.Fatal(err)
+	arrears, _ := queries.GetUnpaidArrearsByTenant(db, tenant.ID)
+	if arrears != 5000.0 {
+		t.Errorf("expected arrears restored to 5000.0 after deleting b2, got %.2f", arrears)
 	}
-
-	billID, err := db.CreateBill(&database.Bill{
-		TenantID: tenantID, PropertyID: propID, BillingMonth: "2026-12",
-		DueDate: "2099-12-15", BaseRent: 10000,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// 1. Record payment: 4000
-	payID, err := db.RecordPayment(&database.Payment{
-		BillID: billID, Amount: 4000, PaymentDate: "2026-10-10", PaymentMethod: "UPI",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify bill is PARTIAL, paid 4000
-	b, err := db.GetBillByID(billID)
-	if err != nil || b.PaidAmount != 4000 || b.Status != "PARTIAL" || len(b.Payments) != 1 {
-		t.Fatalf("expected paid 4000 PARTIAL with 1 payment, got %v", b)
-	}
-
-	// 2. Update payment to 10000 (Full payment)
-	err = db.UpdatePayment(&database.Payment{
-		ID: payID, Amount: 10000, PaymentDate: "2026-10-10", PaymentMethod: "Bank Transfer", Notes: "Settled",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify bill is now PAID
-	b, err = db.GetBillByID(billID)
-	if err != nil || b.PaidAmount != 10000 || b.Status != "PAID" {
-		t.Fatalf("expected paid 10000 PAID, got %v", b)
-	}
-
-	// 3. Delete payment
-	err = db.DeletePayment(payID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify bill is back to 0 paid and PENDING (due date is in future)
-	b, err = db.GetBillByID(billID)
-	if err != nil || b.PaidAmount != 0 || b.Status != "PENDING" || len(b.Payments) != 0 {
-		t.Fatalf("expected paid 0 PENDING with 0 payments, got %v", b)
+	b1Reloaded, _ := queries.GetBillByID(db, b1List[0].ID)
+	if b1Reloaded.CarriedToBillID != nil {
+		t.Errorf("expected b1 CarriedToBillID to be nil after deleting b2")
 	}
 }
 
-func TestStrictDeletionOrder(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+func TestManualBillCarryForwardAndSettledStatus(t *testing.T) {
+	db := setupTestDB(t)
 
-	// Setup: Property -> Tenant -> Bill -> Payment, and Property -> Expense
-	propID, err := db.CreateProperty(&database.Property{
-		Name: "Unit 301", DefaultRent: 12000,
-	})
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 5000.0)
+	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "", prop.ID, 5000.0, "", 0, 0, true)
+
+	// Nov bill: 5000, partial payment 3000 -> status PARTIAL.
+	novBill, err := queries.CreateBill(db, tenant.ID, prop.ID, "2026-11", futureDate(0), futureDate(5), 5000, 0, 0, "")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("create nov: %v", err)
+	}
+	if _, err := queries.RecordPayment(db, novBill.ID, 3000, futureDate(0), "UPI", "u1", ""); err != nil {
+		t.Fatalf("pay nov: %v", err)
 	}
 
-	tenantID, err := db.CreateTenant(&database.Tenant{
-		Name: "Bob Smith", Phone: "9876543210", PropertyID: &propID,
-	})
+	// Dec bill created manually (+ New Bill) carrying 2000 arrear.
+	decBill, err := queries.CreateBill(db, tenant.ID, prop.ID, "2026-12", futureDate(0), futureDate(10), 5000, 2000, 0, "")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("create dec: %v", err)
 	}
 
-	billID, err := db.CreateBill(&database.Bill{
-		TenantID: tenantID, PropertyID: propID, BillingMonth: "2026-11",
-		DueDate: "2099-12-15", BaseRent: 12000, TotalAmount: 12000,
-	})
-	if err != nil {
-		t.Fatal(err)
+	// While Dec bill is unpaid, Nov bill must show CARRIED (not PARTIAL) and link to Dec bill.
+	novCarried, _ := queries.GetBillByID(db, novBill.ID)
+	if novCarried.Status != "CARRIED" || novCarried.CarriedToBillID == nil || *novCarried.CarriedToBillID != decBill.ID {
+		t.Fatalf("expected nov bill CARRIED to %d, got status=%s carried=%v", decBill.ID, novCarried.Status, novCarried.CarriedToBillID)
 	}
 
-	payID, err := db.RecordPayment(&database.Payment{
-		BillID: billID, Amount: 6000, PaymentDate: "2026-11-05", PaymentMethod: "UPI",
-	})
-	if err != nil {
-		t.Fatal(err)
+	// Pay Dec bill in full (7000) -> BOTH Dec and Nov bills must report PAID!
+	if _, err := queries.RecordPayment(db, decBill.ID, 7000, futureDate(0), "UPI", "u2", ""); err != nil {
+		t.Fatalf("pay dec: %v", err)
 	}
-
-	expenseID, err := db.CreateExpense(&database.Expense{
-		PropertyID: propID, Title: "Plumbing repair", Category: "Repairs", Amount: 500, ExpenseDate: "2026-11-06",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// 1. Trying to delete Property must fail because Tenant, Bill, and Expense exist
-	if err := db.DeleteProperty(propID); err == nil {
-		t.Fatalf("expected error deleting property with dependencies, got nil")
-	}
-
-	// 2. Trying to delete Tenant must fail because Bill exists
-	if err := db.DeleteTenant(tenantID); err == nil {
-		t.Fatalf("expected error deleting tenant with bills, got nil")
-	}
-
-	// 3. Trying to delete Bill must fail because Payment exists
-	if err := db.DeleteBill(billID); err == nil {
-		t.Fatalf("expected error deleting bill with payments, got nil")
-	}
-
-	// 4. Delete Payment in correct bottom-up order -> succeeds
-	if err := db.DeletePayment(payID); err != nil {
-		t.Fatalf("failed deleting payment: %v", err)
-	}
-
-	// 5. Delete Bill now -> succeeds
-	if err := db.DeleteBill(billID); err != nil {
-		t.Fatalf("failed deleting bill without payments: %v", err)
-	}
-
-	// 6. Delete Tenant now -> succeeds
-	if err := db.DeleteTenant(tenantID); err != nil {
-		t.Fatalf("failed deleting tenant without bills: %v", err)
-	}
-
-	// 7. Property still has 1 expense -> Delete Property must still fail
-	if err := db.DeleteProperty(propID); err == nil {
-		t.Fatalf("expected error deleting property with logged expense, got nil")
-	}
-
-	// 8. Delete Expense -> succeeds
-	if err := db.DeleteExpense(expenseID); err != nil {
-		t.Fatalf("failed deleting expense: %v", err)
-	}
-
-	// 9. Now Property has 0 tenants, 0 bills, 0 expenses -> Delete Property succeeds!
-	if err := db.DeleteProperty(propID); err != nil {
-		t.Fatalf("failed deleting property after all dependencies removed: %v", err)
+	novSettled, _ := queries.GetBillByID(db, novBill.ID)
+	if novSettled.Status != "PAID" {
+		t.Fatalf("expected nov bill status PAID after dec settled, got %s", novSettled.Status)
 	}
 }
 
-func TestBatchCreateMonthlyBills(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+func TestSettingsPersistAcrossRestartAndDueDate(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "persist.db")
 
-	// 1. Create Property
-	propID, err := db.CreateProperty(&database.Property{
-		Name:              "Tower A - Flat 101",
-		DefaultRent:       15000,
-		ElectricityRate:   9.0,
-		WaterBillingType:  "FIXED",
-		WaterCharge:       300,
-		MaintenanceCharge: 500,
-	})
+	db1, err := database.InitDB(dbPath)
 	if err != nil {
-		t.Fatalf("failed creating property: %v", err)
+		t.Fatalf("init 1: %v", err)
 	}
+	if err := queries.SetSetting(db1, "due_date_day", "15"); err != nil {
+		t.Fatalf("set due_date_day: %v", err)
+	}
+	_ = db1.Close()
 
-	// 2. Create Active Tenant with initial meters & arrears
-	tenantID, err := db.CreateTenant(&database.Tenant{
-		Name:              "Alice Wonderland",
-		Phone:             "9876543210",
-		PropertyID:        &propID,
-		OpeningArrear:     1200,
-		InitialElecMeter:  100,
-		InitialWaterMeter: 50,
-		IsActive:          true,
-	})
+	// Re-open DB (simulates server restart).
+	db2, err := database.InitDB(dbPath)
 	if err != nil {
-		t.Fatalf("failed creating tenant: %v", err)
+		t.Fatalf("init 2: %v", err)
+	}
+	defer db2.Close()
+
+	val, _ := queries.GetSetting(db2, "due_date_day")
+	if val != "15" {
+		t.Fatalf("expected persisted due_date_day '15', got %q", val)
 	}
 
-	// 3. Test Preview
-	prevItems, err := db.GetBatchBillPreview("2026-11")
+	prop, _ := queries.CreateProperty(db2, "Prop", "Addr", 4000.0)
+	ten, _ := queries.CreateTenant(db2, "Ten", "111", "", prop.ID, 4000.0, "", 0, 0, true)
+	created, _, err := queries.BatchCreateMonthlyBills(db2, "2027-02", []database.BatchBillEntry{{TenantID: ten.ID}})
 	if err != nil {
-		t.Fatalf("GetBatchBillPreview error: %v", err)
+		t.Fatalf("batch: %v", err)
 	}
-	if len(prevItems) != 1 {
-		t.Fatalf("expected 1 preview item, got %d", len(prevItems))
+	if created[0].DueDate != "2027-02-15" {
+		t.Errorf("expected due date 2027-02-15, got %s", created[0].DueDate)
 	}
-	if prevItems[0].PrevElectricityMeter != 100 {
-		t.Errorf("expected prev elec 100, got %f", prevItems[0].PrevElectricityMeter)
+}
+
+func TestAgingBucketsAndBackupRoundTrip(t *testing.T) {
+	db := setupTestDB(t)
+
+	p1, _ := queries.CreateProperty(db, "P1", "A1", 1000)
+	t1, _ := queries.CreateTenant(db, "T1", "111", "", p1.ID, 1000, "", 0, 0, true)
+	t2, _ := queries.CreateTenant(db, "T2", "222", "", p1.ID, 2000, "", 0, 0, true)
+	t3, _ := queries.CreateTenant(db, "T3", "333", "", p1.ID, 3000, "", 0, 0, true)
+	t4, _ := queries.CreateTenant(db, "T4", "444", "", p1.ID, 4000, "", 0, 0, true)
+
+	_, _ = queries.CreateBill(db, t1.ID, p1.ID, "2026-12", futureDate(0), futureDate(5), 1000, 0, 0, "")
+	_, _ = queries.CreateBill(db, t2.ID, p1.ID, "2026-11", futureDate(-20), futureDate(-10), 2000, 0, 0, "")
+	_, _ = queries.CreateBill(db, t3.ID, p1.ID, "2026-10", futureDate(-50), futureDate(-40), 3000, 0, 0, "")
+	_, _ = queries.CreateBill(db, t4.ID, p1.ID, "2026-09", futureDate(-80), futureDate(-70), 4000, 0, 0, "")
+
+	aging, err := queries.GetReportAging(db)
+	if err != nil {
+		t.Fatalf("aging: %v", err)
+	}
+	if len(aging) != 4 {
+		t.Fatalf("expected 4 aging rows, got %d", len(aging))
+	}
+	if aging[0].Current != 1000 || aging[1].Overdue30 != 2000 || aging[2].Overdue60 != 3000 || aging[3].Overdue90 != 4000 {
+		t.Errorf("unexpected aging buckets: %+v %+v %+v %+v", aging[0], aging[1], aging[2], aging[3])
 	}
 
-	// 4. Batch generate bill with custom curr EB meter 150 (50 units consumed @ 9/unit = 450)
-	currElecVal := 150.0
-	entries := []database.BatchBillEntry{
+	// Add property expense & credit note, then test backup/restore.
+	_, err = queries.CreateExpense(db, &p1.ID, "Plumber", "Maintenance", 500, futureDate(0), "Raju", "Cash", "")
+	if err != nil {
+		t.Fatalf("create expense: %v", err)
+	}
+	_, err = queries.CreateCreditNote(db, t1.ID, p1.ID, nil, 250, "Goodwill", futureDate(0))
+	if err != nil {
+		t.Fatalf("create credit note: %v", err)
+	}
+
+	data, err := queries.ExportBackup(db)
+	if err != nil {
+		t.Fatalf("export backup: %v", err)
+	}
+
+	dbRestored := setupTestDB(t)
+	if err := queries.RestoreBackup(dbRestored, data); err != nil {
+		t.Fatalf("restore backup: %v", err)
+	}
+
+	cns, _ := queries.GetCreditNotes(dbRestored, 0)
+	if len(cns) != 1 || cns[0].Amount != 250 {
+		t.Errorf("expected 1 credit note after restore, got %+v", cns)
+	}
+	exps, _ := queries.GetExpensesByProperty(dbRestored, p1.ID)
+	if len(exps) != 1 || exps[0].Title != "Plumber" {
+		t.Errorf("expected 1 property expense after restore, got %+v", exps)
+	}
+}
+
+func TestPIN(t *testing.T) {
+	db := setupTestDB(t)
+
+	enabled, _ := queries.IsPINEnabled(db)
+	if enabled {
+		t.Error("expected PIN not enabled initially")
+	}
+
+	if err := queries.SetPIN(db, "1234"); err != nil {
+		t.Fatalf("set PIN: %v", err)
+	}
+
+	enabled, _ = queries.IsPINEnabled(db)
+	if !enabled {
+		t.Error("expected PIN enabled")
+	}
+
+	ok, _ := queries.VerifyPIN(db, "1234")
+	if !ok {
+		t.Error("expected valid PIN")
+	}
+
+	ok, _ = queries.VerifyPIN(db, "0000")
+	if ok {
+		t.Error("expected invalid PIN")
+	}
+
+	if err := queries.DisablePIN(db); err != nil {
+		t.Fatalf("disable PIN: %v", err)
+	}
+
+	enabled, _ = queries.IsPINEnabled(db)
+	if enabled {
+		t.Error("expected PIN disabled")
+	}
+}
+
+func TestEBUnitAndWaterFixedAndUnitBilling(t *testing.T) {
+	db := setupTestDB(t)
+
+	prop, _ := queries.CreateProperty(db, "Oak", "Addr", 8000.0)
+	// Tenant 1: EB rate=8, initial reading=1000, Water fixed=350.
+	t1, _ := queries.CreateTenant(db, "T1", "111", "", prop.ID, 8000.0, "", 0, 0, true)
+	t1, err := queries.UpdateTenantUtilities(db, t1.ID, 8.0, 1000.0, "fixed", 350.0, 0.0, 0.0)
+	if err != nil {
+		t.Fatalf("update t1 utilities: %v", err)
+	}
+
+	// Tenant 2: EB rate=9, Water unit-based rate=15, initial reading=200.
+	t2, _ := queries.CreateTenant(db, "T2", "222", "", prop.ID, 6000.0, "", 0, 0, true)
+	_, err = queries.UpdateTenantUtilities(db, t2.ID, 9.0, 500.0, "unit", 0.0, 15.0, 200.0)
+	if err != nil {
+		t.Fatalf("update t2 utilities: %v", err)
+	}
+
+	// Preview Nov: should prefill prev readings & fixed water.
+	preview, err := queries.GetBatchBillPreview(db, "2026-11")
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if len(preview) != 2 {
+		t.Fatalf("expected 2 preview items, got %d", len(preview))
+	}
+	if preview[0].EBPrevReading != 1000 || preview[0].WaterMode != "fixed" || preview[0].WaterAmount != 350 {
+		t.Fatalf("unexpected t1 preview: %+v", preview[0])
+	}
+	if preview[1].EBPrevReading != 500 || preview[1].WaterMode != "unit" || preview[1].WaterPrevReading != 200 || preview[1].WaterRate != 15 {
+		t.Fatalf("unexpected t2 preview: %+v", preview[1])
+	}
+
+	// Batch generate Nov:
+	// T1: EB 1000->1120 (120 units * 8 = 960), Water fixed = 350 => total = 8000 + 960 + 350 = 9310.
+	// T2: EB 500->550 (50 units * 9 = 450), Water 200->220 (20 units * 15 = 300) => total = 6000 + 450 + 300 = 6750.
+	created, _, err := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{
 		{
-			TenantID:             tenantID,
-			CurrElectricityMeter: &currElecVal,
+			TenantID: t1.ID,
+			UtilityCharges: database.UtilityCharges{
+				EBCurrReading: 1120,
+			},
 		},
-	}
-	bills, err := db.BatchCreateMonthlyBills("2026-11", "2026-11-10", entries)
+		{
+			TenantID: t2.ID,
+			UtilityCharges: database.UtilityCharges{
+				EBCurrReading:    550,
+				WaterMode:        "unit",
+				WaterCurrReading: 220,
+			},
+		},
+	})
 	if err != nil {
-		t.Fatalf("BatchCreateMonthlyBills error: %v", err)
+		t.Fatalf("batch Nov: %v", err)
 	}
-	if len(bills) != 1 {
-		t.Fatalf("expected 1 bill created, got %d", len(bills))
+	if created[0].EBUnits != 120 || created[0].EBAmount != 960 || created[0].WaterAmount != 350 || created[0].TotalAmount != 9310 {
+		t.Fatalf("unexpected Nov bill t1: %+v", created[0])
+	}
+	if created[1].EBUnits != 50 || created[1].EBAmount != 450 || created[1].WaterUnits != 20 || created[1].WaterAmount != 300 || created[1].TotalAmount != 6750 {
+		t.Fatalf("unexpected Nov bill t2: %+v", created[1])
 	}
 
-	b := bills[0]
-	if b.TenantID != tenantID {
-		t.Errorf("expected tenant ID %d, got %d", tenantID, b.TenantID)
+	// Preview Dec: previous readings must auto-advance to 1120 and (550, 220)!
+	previewDec, err := queries.GetBatchBillPreview(db, "2026-12")
+	if err != nil {
+		t.Fatalf("preview Dec: %v", err)
 	}
-	if b.BaseRent != 15000 {
-		t.Errorf("expected BaseRent 15000, got %f", b.BaseRent)
+	if previewDec[0].EBPrevReading != 1120 {
+		t.Errorf("expected Dec t1 EBPrevReading 1120, got %.2f", previewDec[0].EBPrevReading)
 	}
-	if b.ElectricityUnits != 50 {
-		t.Errorf("expected ElectricityUnits 50, got %f", b.ElectricityUnits)
-	}
-	if b.ElectricityAmount != 450 {
-		t.Errorf("expected ElectricityAmount 450, got %f", b.ElectricityAmount)
-	}
-	if b.WaterAmount != 300 {
-		t.Errorf("expected WaterAmount 300, got %f", b.WaterAmount)
-	}
-	if b.MaintenanceAmount != 500 {
-		t.Errorf("expected MaintenanceAmount 500, got %f", b.MaintenanceAmount)
-	}
-	if b.PreviousBalance != 1200 {
-		t.Errorf("expected PreviousBalance 1200, got %f", b.PreviousBalance)
-	}
-	expectedTotal := 15000.0 + 450.0 + 300.0 + 500.0 + 1200.0
-	if b.TotalAmount != expectedTotal {
-		t.Errorf("expected TotalAmount %f, got %f", expectedTotal, b.TotalAmount)
-	}
-	if b.PrevElectricityMeter != 100 || b.CurrElectricityMeter != 150 {
-		t.Errorf("expected elec meter prev=100 curr=150, got prev=%f curr=%f", b.PrevElectricityMeter, b.CurrElectricityMeter)
+	if previewDec[1].EBPrevReading != 550 || previewDec[1].WaterPrevReading != 220 {
+		t.Errorf("expected Dec t2 prev readings (550, 220), got (%.2f, %.2f)", previewDec[1].EBPrevReading, previewDec[1].WaterPrevReading)
 	}
 
-	// 5. Running batch generation again for the same month must create 0 bills (idempotent / skips already billed)
-	billsAgain, err := db.BatchCreateMonthlyBills("2026-11", "2026-11-10", nil)
-	if err != nil {
-		t.Fatalf("second BatchCreateMonthlyBills error: %v", err)
-	}
-	if len(billsAgain) != 0 {
-		t.Errorf("expected 0 bills created on second run, got %d", len(billsAgain))
+	// Current reading < previous reading must fail cleanly.
+	_, _, err = queries.BatchCreateMonthlyBills(db, "2026-12", []database.BatchBillEntry{
+		{
+			TenantID:       t1.ID,
+			UtilityCharges: database.UtilityCharges{EBCurrReading: 1100},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected error when EB current reading < previous reading")
 	}
 }
 
-func TestTenantDocumentsAndDepositsHeldAndAdvanceCredit(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
-
-	propID, err := db.CreateProperty(&database.Property{
-		Name:              "Villa 101",
-		Address:           "101 Palm Grove",
-		DefaultRent:       10000,
-		ElectricityRate:   9,
-		WaterCharge:       200,
-		MaintenanceCharge: 500,
-	})
+func TestLegacySchemaMigration(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+	raw, err := sql.Open("sqlite", dbPath)
 	if err != nil {
-		t.Fatalf("CreateProperty error: %v", err)
+		t.Fatalf("open legacy: %v", err)
 	}
+	legacyDDL := `
+		CREATE TABLE properties (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			address TEXT,
+			unit_type TEXT DEFAULT 'Apartment',
+			default_rent REAL DEFAULT 0.0,
+			electricity_rate REAL DEFAULT 0.0,
+			water_billing_type TEXT DEFAULT 'FIXED',
+			water_charge REAL DEFAULT 0.0,
+			water_rate REAL DEFAULT 0.0,
+			maintenance_charge REAL DEFAULT 0.0,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE tenants (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			phone TEXT NOT NULL,
+			email TEXT,
+			property_id INTEGER,
+			security_deposit REAL DEFAULT 0.0,
+			opening_arrear REAL DEFAULT 0.0,
+			move_in_date TEXT,
+			initial_elec_meter REAL DEFAULT 0.0,
+			initial_water_meter REAL DEFAULT 0.0,
+			is_active INTEGER DEFAULT 1,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE bills (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			bill_number TEXT UNIQUE,
+			tenant_id INTEGER NOT NULL,
+			property_id INTEGER NOT NULL,
+			billing_month TEXT NOT NULL,
+			due_date TEXT NOT NULL,
+			base_rent REAL DEFAULT 0.0,
+			prev_electricity_meter REAL DEFAULT 0.0,
+			curr_electricity_meter REAL DEFAULT 0.0,
+			electricity_rate REAL DEFAULT 0.0,
+			electricity_units REAL DEFAULT 0.0,
+			electricity_amount REAL DEFAULT 0.0,
+			water_billing_type TEXT DEFAULT 'FIXED',
+			prev_water_meter REAL DEFAULT 0.0,
+			curr_water_meter REAL DEFAULT 0.0,
+			water_rate REAL DEFAULT 0.0,
+			water_units REAL DEFAULT 0.0,
+			water_amount REAL DEFAULT 0.0,
+			discount_amount REAL DEFAULT 0.0,
+			previous_balance REAL DEFAULT 0.0,
+			total_amount REAL NOT NULL,
+			paid_amount REAL DEFAULT 0.0,
+			status TEXT DEFAULT 'PENDING',
+			notes TEXT,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE payments (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			bill_id INTEGER NOT NULL,
+			amount REAL NOT NULL,
+			payment_date TEXT NOT NULL,
+			payment_method TEXT DEFAULT 'UPI',
+			reference_no TEXT,
+			notes TEXT,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE expenses (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			property_id INTEGER NOT NULL,
+			title TEXT NOT NULL,
+			category TEXT NOT NULL,
+			amount REAL NOT NULL,
+			expense_date TEXT NOT NULL,
+			paid_to TEXT DEFAULT '',
+			payment_method TEXT DEFAULT 'Cash',
+			notes TEXT DEFAULT '',
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		CREATE TABLE app_sessions (token TEXT PRIMARY KEY, created_at DATETIME, last_active DATETIME);
 
-	tenant := &database.Tenant{
-		Name:            "Siddharth Rao",
-		Phone:           "9876500000",
-		PropertyID:      &propID,
-		SecurityDeposit: 30000,
-		Documents: []database.TenantDocument{
-			{
-				ID:         "doc_1",
-				Name:       "Lease_Agreement_2026.pdf",
-				Type:       "AGREEMENT",
-				FileType:   "application/pdf",
-				Data:       "data:application/pdf;base64,JVBERi0xLjQK...",
-				UploadedAt: "2026-11-01",
-			},
-			{
-				ID:         "doc_2",
-				Name:       "Aadhaar_Card.jpg",
-				Type:       "ID_PROOF",
-				FileType:   "image/jpeg",
-				Data:       "data:image/jpeg;base64,/9j/4AAQSkZJRg...",
-				UploadedAt: "2026-11-01",
-			},
-		},
-		IsActive: true,
+		INSERT INTO properties (id, name, default_rent, electricity_rate, water_billing_type, water_charge, maintenance_charge)
+		VALUES (1, 'HOME_1', 5000, 7, 'FIXED', 300, 400);
+		INSERT INTO tenants (id, name, phone, property_id, security_deposit)
+		VALUES (1, 'JAIGANESH', '9566082220', 1, 10000);
+		INSERT INTO bills (id, bill_number, tenant_id, property_id, billing_month, due_date, base_rent,
+			prev_electricity_meter, curr_electricity_meter, electricity_rate, electricity_units, electricity_amount,
+			water_billing_type, water_amount, total_amount, paid_amount, status, created_at)
+		VALUES (1, 'RB-202611-1449', 1, 1, '2026-11', '2026-12-05', 5000,
+			100, 200, 7, 100, 700, 'FIXED', 300, 6000, 6000, 'PAID', '2026-11-03 04:50:49');
+		INSERT INTO payments (id, bill_id, amount, payment_date, payment_method)
+		VALUES (1, 1, 6000, '2026-11-03', 'UPI');
+		INSERT INTO expenses (id, property_id, title, category, amount, expense_date)
+		VALUES (1, 1, 'Repair', 'Maintenance', 500, '2026-11-03');
+	`
+	if _, err := raw.Exec(legacyDDL); err != nil {
+		t.Fatalf("seed legacy: %v", err)
 	}
+	pinSum := sha256.Sum256([]byte("1234"))
+	_, _ = raw.Exec(`INSERT INTO app_settings(key, value) VALUES ('app_pin_enabled', 'true'), ('app_pin_hash', ?)`, hex.EncodeToString(pinSum[:]))
+	_ = raw.Close()
 
-	tenantID, err := db.CreateTenant(tenant)
+	// Run InitDB migration on legacy DB.
+	db, err := database.InitDB(dbPath)
 	if err != nil {
-		t.Fatalf("CreateTenant error: %v", err)
+		t.Fatalf("InitDB on legacy: %v", err)
 	}
+	defer db.Close()
 
-	// 1. Verify Documents saved and retrieved
-	retrieved, err := db.GetTenantByID(tenantID)
+	bills, err := queries.GetAllBills(db, "")
 	if err != nil {
-		t.Fatalf("GetTenantByID error: %v", err)
+		t.Fatalf("GetAllBills after migration: %v", err)
 	}
-	if len(retrieved.Documents) != 2 {
-		t.Fatalf("expected 2 documents, got %d", len(retrieved.Documents))
-	}
-	if retrieved.Documents[0].Name != "Lease_Agreement_2026.pdf" || retrieved.Documents[0].Type != "AGREEMENT" {
-		t.Errorf("document 0 mismatch: %+v", retrieved.Documents[0])
-	}
-	if retrieved.Documents[1].Name != "Aadhaar_Card.jpg" || retrieved.Documents[1].Type != "ID_PROOF" {
-		t.Errorf("document 1 mismatch: %+v", retrieved.Documents[1])
+	if len(bills) != 1 || bills[0].Rent != 5000 || bills[0].EBAmount != 700 || bills[0].WaterAmount != 300 || bills[0].IssueDate != "2026-11-03" {
+		t.Fatalf("unexpected migrated bill: %+v", bills[0])
 	}
 
-	// 2. Verify TotalDepositsHeld in Dashboard Summary
-	summary, err := db.GetDashboardSummary("")
+	ten, err := queries.GetTenantByID(db, 1)
 	if err != nil {
-		t.Fatalf("GetDashboardSummary error: %v", err)
+		t.Fatalf("GetTenantByID: %v", err)
 	}
-	if summary.TotalDepositsHeld != 30000 {
-		t.Errorf("expected TotalDepositsHeld 30000, got %f", summary.TotalDepositsHeld)
+	if ten.EBRate != 7 || ten.WaterFixed != 300 || ten.EBLastReading != 200 || ten.MaintenanceCharge != 400 {
+		t.Fatalf("unexpected migrated tenant: %+v", ten)
 	}
 
-	// 3. Test Advance Overpayment Credit Roll
-	// First month bill: BaseRent 10000 + Water 200 + Maint 500 = 10700
-	bill1 := &database.Bill{
-		TenantID:          tenantID,
-		PropertyID:        propID,
-		BillingMonth:      "2026-10",
-		DueDate:           "2026-10-10",
-		BaseRent:          10000,
-		WaterAmount:       200,
-		MaintenanceAmount: 500,
-		TotalAmount:       10700,
-		BalanceAmount:     10700,
-		Status:            "PENDING",
-	}
-	billID, err := db.CreateBill(bill1)
+	// Verify tenant maintenance charge flows into batch preview and generated bill totals.
+	preview, err := queries.GetBatchBillPreview(db, "2026-12")
 	if err != nil {
-		t.Fatalf("CreateBill error: %v", err)
+		t.Fatalf("GetBatchBillPreview: %v", err)
 	}
-
-	// Tenant overpays: pays 12700 (2000 extra advance overpayment)
-	_, err = db.RecordPayment(&database.Payment{
-		BillID:        billID,
-		Amount:        12700,
-		PaymentDate:   "2026-10-05",
-		PaymentMethod: "UPI",
-	})
+	if len(preview) != 1 || preview[0].MaintenanceCharge != 400 || preview[0].TotalDue != 5700 {
+		t.Fatalf("expected preview maintenance 400 & total 5700, got %+v", preview)
+	}
+	created, _, err := queries.BatchCreateMonthlyBills(db, "2026-12", []database.BatchBillEntry{{TenantID: 1}})
 	if err != nil {
-		t.Fatalf("RecordPayment error: %v", err)
+		t.Fatalf("BatchCreateMonthlyBills: %v", err)
+	}
+	if len(created) != 1 || created[0].MaintenanceCharge != 400 || created[0].TotalAmount != 5700 {
+		t.Fatalf("expected generated bill maintenance 400 & total 5700, got %+v", created)
 	}
 
-	// Verify bill balance is -2000
-	b1, err := db.GetBillByID(billID)
-	if err != nil {
-		t.Fatalf("GetBillByID error: %v", err)
-	}
-	if b1.BalanceAmount != -2000 {
-		t.Errorf("expected negative balance -2000 for advance overpayment, got %f", b1.BalanceAmount)
+	if _, err := queries.CreateExpense(db, nil, "General", "Other", 100, "2026-12-01", "", "Cash", ""); err != nil {
+		t.Fatalf("general NULL property expense after migration failed: %v", err)
 	}
 
-	// Preview next month batch bill
-	previews, err := db.GetBatchBillPreview("2026-11")
-	if err != nil {
-		t.Fatalf("GetBatchBillPreview error: %v", err)
+	enabled, _ := queries.IsPINEnabled(db)
+	if !enabled {
+		t.Fatal("expected legacy PIN enabled")
 	}
-	if len(previews) != 1 {
-		t.Fatalf("expected 1 preview, got %d", len(previews))
-	}
-	p := previews[0]
-	if p.PreviousBalance != -2000 {
-		t.Errorf("expected PreviousBalance to carry over -2000 advance credit, got %f", p.PreviousBalance)
-	}
-
-	// Expected batch total: BaseRent 10000 + Water 200 + Maint 500 + (-2000) = 8700
-	expectedBatchTotal := 10000.0 + 200.0 + 500.0 - 2000.0
-
-	// Batch create next month bills and verify total amount
-	createdBills, err := db.BatchCreateMonthlyBills("2026-11", "2026-11-10", nil)
-	if err != nil {
-		t.Fatalf("BatchCreateMonthlyBills error: %v", err)
-	}
-	if len(createdBills) != 1 {
-		t.Fatalf("expected 1 created bill, got %d", len(createdBills))
-	}
-	if createdBills[0].PreviousBalance != -2000 {
-		t.Errorf("expected created bill PreviousBalance -2000, got %f", createdBills[0].PreviousBalance)
-	}
-	if createdBills[0].TotalAmount != expectedBatchTotal {
-		t.Errorf("expected created bill TotalAmount %f, got %f", expectedBatchTotal, createdBills[0].TotalAmount)
+	ok, _ := queries.VerifyPIN(db, "1234")
+	if !ok {
+		t.Fatal("expected legacy PIN 1234 to verify")
 	}
 }

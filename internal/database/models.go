@@ -1,32 +1,95 @@
 package database
 
-import (
-	"fmt"
-	"time"
-)
-
+// Property represents a rental property.
 type Property struct {
-	ID                int64   `json:"id"`
-	Name              string  `json:"name"`
-	Address           string  `json:"address"`
-	UnitType          string  `json:"unit_type"` // Apartment, Studio, House, Shop, Room
-	DefaultRent       float64 `json:"default_rent"`
-	ElectricityRate   float64 `json:"electricity_rate"`
-	WaterBillingType  string  `json:"water_billing_type"` // FIXED or METER
-	WaterCharge       float64 `json:"water_charge"`
-	WaterRate         float64 `json:"water_rate"`
-	MaintenanceCharge float64 `json:"maintenance_charge"`
-	CreatedAt         string  `json:"created_at"`
-	TenantCount       int     `json:"tenant_count,omitempty"`
-	TotalExpenses     float64 `json:"total_expenses,omitempty"`
-	ExpenseCount      int     `json:"expense_count,omitempty"`
-	TotalIncome       float64 `json:"total_income,omitempty"`
-	NetProfit         float64 `json:"net_profit,omitempty"`
+	ID          int64   `json:"id"`
+	Name        string  `json:"name"`
+	Address     string  `json:"address"`
+	DefaultRent float64 `json:"default_rent"`
+	CreatedAt   string  `json:"created_at"`
 }
 
+// Tenant represents a renter linked to a property.
+type Tenant struct {
+	ID                int64   `json:"id"`
+	Name              string  `json:"name"`
+	Phone             string  `json:"phone"`
+	Email             string  `json:"email"`
+	PropertyID        int64   `json:"property_id"`
+	PropertyName      string  `json:"property_name,omitempty"`
+	Rent              float64 `json:"rent"`
+	MaintenanceCharge float64 `json:"maintenance_charge"`
+	MoveInDate        string  `json:"move_in_date"`
+	SecurityDeposit   float64 `json:"security_deposit"`
+	OpeningArrear     float64 `json:"opening_arrear"`
+	EBRate            float64 `json:"eb_rate"`
+	EBLastReading     float64 `json:"eb_last_reading"`
+	WaterMode         string  `json:"water_mode"` // "fixed" or "unit"
+	WaterFixed        float64 `json:"water_fixed"`
+	WaterRate         float64 `json:"water_rate"`
+	WaterLastReading  float64 `json:"water_last_reading"`
+	PaymentUPI        string  `json:"payment_upi"`
+	PaymentBankName   string  `json:"payment_bank_name"`
+	PaymentAccountNo  string  `json:"payment_account_no"`
+	PaymentIFSC       string  `json:"payment_ifsc"`
+	IsActive          bool    `json:"is_active"`
+	CreatedAt         string  `json:"created_at"`
+}
+
+// Bill represents a monthly rent bill for a tenant.
+type Bill struct {
+	ID                  int64   `json:"id"`
+	BillNumber          string  `json:"bill_number"`
+	TenantID            int64   `json:"tenant_id"`
+	TenantName          string  `json:"tenant_name,omitempty"`
+	PropertyID          int64   `json:"property_id"`
+	PropertyName        string  `json:"property_name,omitempty"`
+	BillingMonth        string  `json:"billing_month"`
+	IssueDate           string  `json:"issue_date"`
+	DueDate             string  `json:"due_date"`
+	Rent                float64 `json:"rent"`
+	MaintenanceCharge   float64 `json:"maintenance_charge"`
+	EBPrevReading       float64 `json:"eb_prev_reading"`
+	EBCurrReading       float64 `json:"eb_curr_reading"`
+	EBUnits             float64 `json:"eb_units"`
+	EBRate              float64 `json:"eb_rate"`
+	EBAmount            float64 `json:"eb_amount"`
+	WaterMode           string  `json:"water_mode"` // "fixed" or "unit"
+	WaterPrevReading    float64 `json:"water_prev_reading"`
+	WaterCurrReading    float64 `json:"water_curr_reading"`
+	WaterUnits          float64 `json:"water_units"`
+	WaterRate           float64 `json:"water_rate"`
+	WaterAmount         float64 `json:"water_amount"`
+	PreviousBalance     float64 `json:"previous_balance"`
+	DiscountAmount      float64 `json:"discount_amount"`
+	TotalAmount         float64 `json:"total_amount"`
+	PaidAmount          float64 `json:"paid_amount"`
+	Status              string  `json:"status"` // DRAFT, SENT, PARTIAL, PAID, OVERDUE, CARRIED
+	Notes               string  `json:"notes"`
+	CarriedToBillID     *int64  `json:"carried_to_bill_id,omitempty"`
+	CarriedToBillNumber string  `json:"carried_to_bill_number,omitempty"`
+	CreatedAt           string  `json:"created_at"`
+	UpdatedAt           string  `json:"updated_at"`
+	DeletedAt           *string `json:"deleted_at"`
+}
+
+// Payment represents a collection entry against a bill.
+type Payment struct {
+	ID            int64   `json:"id"`
+	BillID        int64   `json:"bill_id"`
+	Amount        float64 `json:"amount"`
+	PaymentDate   string  `json:"payment_date"`
+	PaymentMethod string  `json:"payment_method"` // UPI, Bank, Cash, Cheque
+	ReferenceNo   string  `json:"reference_no"`
+	Notes         string  `json:"notes"`
+	CreatedAt     string  `json:"created_at"`
+	DeletedAt     *string `json:"deleted_at"`
+}
+
+// Expense represents a property expense.
 type Expense struct {
 	ID            int64   `json:"id"`
-	PropertyID    int64   `json:"property_id"`
+	PropertyID    *int64  `json:"property_id"`
 	PropertyName  string  `json:"property_name,omitempty"`
 	Title         string  `json:"title"`
 	Category      string  `json:"category"`
@@ -36,175 +99,141 @@ type Expense struct {
 	PaymentMethod string  `json:"payment_method"`
 	Notes         string  `json:"notes"`
 	CreatedAt     string  `json:"created_at"`
+	DeletedAt     *string `json:"deleted_at"`
 }
 
-type CoOccupant struct {
-	Name  string `json:"name"`
-	Phone string `json:"phone"`
-}
-
-type TenantDocument struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Type       string `json:"type"`      // AGREEMENT, ID_PROOF, POLICE_VERIFICATION, OTHER
-	FileType   string `json:"file_type"` // application/pdf, image/jpeg, image/png
-	Data       string `json:"data"`      // Base64 data URL
-	UploadedAt string `json:"uploaded_at"`
-}
-
-type Tenant struct {
-	ID                int64            `json:"id"`
-	Name              string           `json:"name"`
-	Phone             string           `json:"phone"`
-	Email             string           `json:"email"`
-	PropertyID        *int64           `json:"property_id"`
-	PropertyName      string           `json:"property_name,omitempty"`
-	SecurityDeposit   float64          `json:"security_deposit"`
-	OpeningArrear     float64          `json:"opening_arrear"`
-	MoveInDate        string           `json:"move_in_date"`
-	PaymentUPI        string           `json:"payment_upi"`
-	PaymentBankName   string           `json:"payment_bank_name"`
-	PaymentAccountNo  string           `json:"payment_account_no"`
-	PaymentIFSC       string           `json:"payment_ifsc"`
-	InitialElecMeter  float64          `json:"initial_elec_meter"`
-	InitialWaterMeter float64          `json:"initial_water_meter"`
-	PreferredChannel  string           `json:"preferred_channel"` // SMS_RCS, WHATSAPP, BOTH
-	CoOccupants       []CoOccupant     `json:"co_occupants"`
-	CoOccupantName    string           `json:"co_occupant_name"`
-	CoOccupantPhone   string           `json:"co_occupant_phone"`
-	IsActive          bool             `json:"is_active"`
-	Photo             string           `json:"photo"`
-	Documents         []TenantDocument `json:"documents,omitempty"`
-	TotalPaid         float64          `json:"total_paid"`
-	TotalDue          float64          `json:"total_due"`
-	CreatedAt         string           `json:"created_at"`
-}
-
-type Bill struct {
-	ID                   int64     `json:"id"`
-	BillNumber           string    `json:"bill_number"`
-	TenantID             int64     `json:"tenant_id"`
-	TenantName           string    `json:"tenant_name,omitempty"`
-	TenantPhone          string    `json:"tenant_phone,omitempty"`
-	PaymentUPI           string    `json:"payment_upi,omitempty"`
-	PaymentBankName      string    `json:"payment_bank_name,omitempty"`
-	PaymentAccountNo     string    `json:"payment_account_no,omitempty"`
-	PaymentIFSC          string    `json:"payment_ifsc,omitempty"`
-	PropertyID           int64     `json:"property_id"`
-	PropertyName         string    `json:"property_name,omitempty"`
-	BillingMonth         string    `json:"billing_month"`
-	BillingPeriodStart   string    `json:"billing_period_start"`
-	BillingPeriodEnd     string    `json:"billing_period_end"`
-	DueDate              string    `json:"due_date"`
-	BaseRent             float64   `json:"base_rent"`
-	PrevElectricityMeter float64   `json:"prev_electricity_meter"`
-	CurrElectricityMeter float64   `json:"curr_electricity_meter"`
-	ElectricityRate      float64   `json:"electricity_rate"`
-	ElectricityUnits     float64   `json:"electricity_units"`
-	ElectricityAmount    float64   `json:"electricity_amount"`
-	WaterBillingType     string    `json:"water_billing_type"` // FIXED or METER
-	PrevWaterMeter       float64   `json:"prev_water_meter"`
-	CurrWaterMeter       float64   `json:"curr_water_meter"`
-	WaterRate            float64   `json:"water_rate"`
-	WaterUnits           float64   `json:"water_units"`
-	WaterAmount          float64   `json:"water_amount"`
-	MaintenanceAmount    float64   `json:"maintenance_amount"`
-	OtherCharges         float64   `json:"other_charges"`
-	OtherChargesDesc     string    `json:"other_charges_desc"`
-	DiscountAmount       float64   `json:"discount_amount"`
-	DiscountReason       string    `json:"discount_reason"`
-	PreviousBalance      float64   `json:"previous_balance"`
-	TotalAmount          float64   `json:"total_amount"`
-	PaidAmount           float64   `json:"paid_amount"`
-	BalanceAmount        float64   `json:"balance_amount"`
-	Status               string    `json:"status"`
-	Notes                string    `json:"notes"`
-	CreatedAt            string    `json:"created_at"`
-	Payments             []Payment `json:"payments,omitempty"`
-}
-
-type Payment struct {
-	ID            int64   `json:"id"`
-	BillID        int64   `json:"bill_id"`
-	BillNumber    string  `json:"bill_number,omitempty"`
-	TenantName    string  `json:"tenant_name,omitempty"`
-	PropertyName  string  `json:"property_name,omitempty"`
-	Amount        float64 `json:"amount"`
-	PaymentDate   string  `json:"payment_date"`
-	PaymentMethod string  `json:"payment_method"`
-	ReferenceNo   string  `json:"reference_no"`
-	Notes         string  `json:"notes"`
-	CreatedAt     string  `json:"created_at"`
-}
-
+// LedgerEntry is a single row in a tenant's ledger (bill or payment).
 type LedgerEntry struct {
-	ID             int64   `json:"id"`
-	Type           string  `json:"type"` // "BILL" or "PAYMENT"
-	Date           string  `json:"date"`
-	BillID         int64   `json:"bill_id"`
-	BillNumber     string  `json:"bill_number"`
-	BillingMonth   string  `json:"billing_month,omitempty"`
-	Description    string  `json:"description"`
-	Debit          float64 `json:"debit"`  // Billed amount (increases dues)
-	Credit         float64 `json:"credit"` // Paid amount (reduces dues)
-	RunningBalance float64 `json:"running_balance"`
-	PaymentMethod  string  `json:"payment_method,omitempty"`
-	ReferenceNo    string  `json:"reference_no,omitempty"`
-	Status         string  `json:"status,omitempty"`
+	ID          int64   `json:"id"`
+	Type        string  `json:"type"` // "bill", "payment", or "opening"
+	BillNumber  string  `json:"bill_number"`
+	Month       string  `json:"month"`
+	Date        string  `json:"date"`
+	Amount      float64 `json:"amount"`
+	Paid        float64 `json:"paid"`
+	Balance     float64 `json:"balance"`
+	Description string  `json:"description"`
 }
 
+// TenantLedger is the full ledger for a tenant.
 type TenantLedger struct {
-	Tenant         Tenant        `json:"tenant"`
-	TotalBilled    float64       `json:"total_billed"`
-	TotalPaid      float64       `json:"total_paid"`
-	CurrentBalance float64       `json:"current_balance"`
-	Entries        []LedgerEntry `json:"entries"`
+	TenantID    int64         `json:"tenant_id"`
+	TenantName  string        `json:"tenant_name"`
+	Entries     []LedgerEntry `json:"entries"`
+	Outstanding float64       `json:"outstanding"`
 }
 
+// UtilityCharges holds EB (electricity), Water, and Maintenance billing fields for creating/updating bills.
+type UtilityCharges struct {
+	MaintenanceCharge float64 `json:"maintenance_charge"`
+	EBPrevReading     float64 `json:"eb_prev_reading"`
+	EBCurrReading     float64 `json:"eb_curr_reading"`
+	EBUnits           float64 `json:"eb_units"`
+	EBRate            float64 `json:"eb_rate"`
+	EBAmount          float64 `json:"eb_amount"`
+	WaterMode         string  `json:"water_mode"` // "fixed" or "unit"
+	WaterPrevReading  float64 `json:"water_prev_reading"`
+	WaterCurrReading  float64 `json:"water_curr_reading"`
+	WaterUnits        float64 `json:"water_units"`
+	WaterRate         float64 `json:"water_rate"`
+	WaterAmount       float64 `json:"water_amount"`
+}
+
+// BatchBillEntry is a single tenant's data for monthly batch billing.
 type BatchBillEntry struct {
-	TenantID             int64    `json:"tenant_id"`
-	CurrElectricityMeter *float64 `json:"curr_electricity_meter,omitempty"`
-	CurrWaterMeter       *float64 `json:"curr_water_meter,omitempty"`
+	TenantID       int64   `json:"tenant_id"`
+	Rent           float64 `json:"rent"`
+	DiscountAmount float64 `json:"discount_amount"`
+	Notes          string  `json:"notes"`
+	UtilityCharges
 }
 
+// BatchBillPreviewItem is the preview result for one tenant before billing.
 type BatchBillPreviewItem struct {
-	TenantID             int64   `json:"tenant_id"`
-	TenantName           string  `json:"tenant_name"`
-	TenantPhone          string  `json:"tenant_phone"`
-	PropertyID           int64   `json:"property_id"`
-	PropertyName         string  `json:"property_name"`
-	DefaultRent          float64 `json:"default_rent"`
-	ElectricityRate      float64 `json:"electricity_rate"`
-	PrevElectricityMeter float64 `json:"prev_electricity_meter"`
-	WaterBillingType     string  `json:"water_billing_type"`
-	WaterCharge          float64 `json:"water_charge"`
-	WaterRate            float64 `json:"water_rate"`
-	PrevWaterMeter       float64 `json:"prev_water_meter"`
-	MaintenanceCharge    float64 `json:"maintenance_charge"`
-	PreviousBalance      float64 `json:"previous_balance"`
+	TenantID          int64   `json:"tenant_id"`
+	TenantName        string  `json:"tenant_name"`
+	PropertyName      string  `json:"property_name"`
+	Rent              float64 `json:"rent"`
+	MaintenanceCharge float64 `json:"maintenance_charge"`
+	EBPrevReading     float64 `json:"eb_prev_reading"`
+	EBRate            float64 `json:"eb_rate"`
+	WaterMode         string  `json:"water_mode"`
+	WaterPrevReading  float64 `json:"water_prev_reading"`
+	WaterRate         float64 `json:"water_rate"`
+	WaterFixed        float64 `json:"water_fixed"`
+	WaterAmount       float64 `json:"water_amount"`
+	PreviousBalance   float64 `json:"previous_balance"`
+	TotalDue          float64 `json:"total_due"`
+	AlreadyBilled     bool    `json:"already_billed"`
 }
 
-type DashboardAlerts struct {
-	OverdueBills    []Bill   `json:"overdue_bills"`
-	UnbilledTenants []Tenant `json:"unbilled_tenants"`
-}
-
+// DashboardSummary is the high-level financial summary for the dashboard.
 type DashboardSummary struct {
-	TotalProperties    int64           `json:"total_properties"`
-	TotalBilled        float64         `json:"total_billed"`
-	TotalCollected     float64         `json:"total_collected"`
-	TotalPending       float64         `json:"total_pending"`
-	TotalOverdue       float64         `json:"total_overdue"`
-	TotalExpenses      float64         `json:"total_expenses"`
-	NetProfit          float64         `json:"net_profit"`
-	CollectionRate     float64         `json:"collection_rate"`
-	TotalDepositsHeld  float64         `json:"total_deposits_held"`
-	ActiveTenantsCount int             `json:"active_tenants_count"`
-	ActionRequired     DashboardAlerts `json:"action_required"`
-	AvailableMonths    []string        `json:"available_months"`
-	SelectedMonth      string          `json:"selected_month"`
+	TotalCollected     float64 `json:"total_collected"`
+	CollectedThisMonth float64 `json:"collected_this_month"`
+	TotalOutstanding   float64 `json:"total_outstanding"`
+	TotalExpenses      float64 `json:"total_expenses"`
+	ExpensesThisMonth  float64 `json:"expenses_this_month"`
+	NetIncome          float64 `json:"net_income"`
+	OverdueBillsCount  int     `json:"overdue_bills_count"`
+	UnbilledTenants    int     `json:"unbilled_tenants"`
+	DepositsHeld       float64 `json:"deposits_held"`
 }
 
-func GenerateBillNumber() string {
-	return fmt.Sprintf("RB-%s-%06d", time.Now().Format("200601"), time.Now().UnixNano()%1000000)
+// ReportSummary extends DashboardSummary with monthly and category breakdowns.
+type ReportSummary struct {
+	DashboardSummary
+	MonthlyBreakdown   []MonthlyBreakdownItem `json:"monthly_breakdown"`
+	ExpenseByCategory  []CategoryTotal        `json:"expense_by_category"`
+	CollectionByMethod []MethodTotal          `json:"collection_by_method"`
+}
+
+// MonthlyBreakdownItem holds collected vs expenses vs billed for one YYYY-MM month.
+type MonthlyBreakdownItem struct {
+	Month     string  `json:"month"`
+	Billed    float64 `json:"billed"`
+	Collected float64 `json:"collected"`
+	Expenses  float64 `json:"expenses"`
+	Net       float64 `json:"net"`
+}
+
+// CategoryTotal aggregates expenses by category.
+type CategoryTotal struct {
+	Category string  `json:"category"`
+	Total    float64 `json:"total"`
+}
+
+// MethodTotal aggregates collections by payment method.
+type MethodTotal struct {
+	Method string  `json:"method"`
+	Total  float64 `json:"total"`
+}
+
+// AgingEntry is a tenant-wise outstanding entry for the aging report.
+type AgingEntry struct {
+	TenantID         int64   `json:"tenant_id"`
+	TenantName       string  `json:"tenant_name"`
+	PropertyName     string  `json:"property_name"`
+	Current          float64 `json:"current"`    // not yet past due
+	Overdue30        float64 `json:"overdue_30"` // 1-30 days overdue
+	Overdue60        float64 `json:"overdue_60"` // 31-60 days overdue
+	Overdue90        float64 `json:"overdue_90"` // 61+ days overdue
+	TotalOutstanding float64 `json:"total_outstanding"`
+}
+
+// CreditNote represents a credit note issued to a tenant (e.g., for deposit refund or adjustment).
+type CreditNote struct {
+	ID           int64   `json:"id"`
+	CreditNumber string  `json:"credit_number"`
+	TenantID     int64   `json:"tenant_id"`
+	TenantName   string  `json:"tenant_name,omitempty"`
+	PropertyID   int64   `json:"property_id"`
+	PropertyName string  `json:"property_name,omitempty"`
+	BillID       *int64  `json:"bill_id"`
+	Amount       float64 `json:"amount"`
+	Reason       string  `json:"reason"`
+	IssueDate    string  `json:"issue_date"`
+	Status       string  `json:"status"` // ACTIVE, APPLIED, VOID
+	CreatedAt    string  `json:"created_at"`
+	DeletedAt    *string `json:"deleted_at"`
 }

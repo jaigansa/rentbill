@@ -2,52 +2,159 @@ package api
 
 import (
 	"encoding/json"
-	"log"
+	"io/fs"
 	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"rentbill/internal/database"
 )
 
+// Server holds all dependencies for API handlers.
 type Server struct {
-	db            *database.DB
+	DB            *database.DB
+	DBPath        string
+	DBPathLocked  bool
+	StaticFS      fs.FS
 	LocalAppToken string
 	AllowRemote   bool
-	StaticPort    int
+	StaticPort    string
 	LANURLs       []string
 	IsLANShared   bool
+
+	dbMu           sync.RWMutex
+	pinMu          sync.Mutex
+	pinFails       int
+	pinLockedUntil time.Time
 }
 
+// NewServer creates a new Server instance.
 func NewServer(db *database.DB) *Server {
-	return &Server{
-		db:      db,
-		LANURLs: []string{},
+	return &Server{DB: db}
+}
+
+// SetDBInfo stores the active database file path and whether it is locked by CLI/env.
+func (s *Server) SetDBInfo(path string, locked bool) {
+	s.dbMu.Lock()
+	defer s.dbMu.Unlock()
+	s.DBPath = path
+	s.DBPathLocked = locked
+}
+
+// GetDB returns the active database handle safely.
+func (s *Server) GetDB() *database.DB {
+	s.dbMu.RLock()
+	defer s.dbMu.RUnlock()
+	return s.DB
+}
+
+// GetDBInfo returns the active database path and lock flag safely.
+func (s *Server) GetDBInfo() (string, bool) {
+	s.dbMu.RLock()
+	defer s.dbMu.RUnlock()
+	return s.DBPath, s.DBPathLocked
+}
+
+// SwapDB replaces the active database handle and path, closing the previous handle.
+func (s *Server) SwapDB(newDB *database.DB, newPath string) {
+	s.dbMu.Lock()
+	oldDB := s.DB
+	s.DB = newDB
+	s.DBPath = newPath
+	s.dbMu.Unlock()
+	if oldDB != nil && oldDB != newDB {
+		_ = oldDB.Close()
 	}
 }
 
+// SetStaticFS sets the embedded filesystem used to serve the PWA.
+func (s *Server) SetStaticFS(fsys fs.FS) {
+	s.StaticFS = fsys
+}
+
+// SetLocalAppToken sets the application token for API authentication.
 func (s *Server) SetLocalAppToken(token string) {
 	s.LocalAppToken = token
 }
 
+// SetAllowRemote enables or disables LAN/remote access.
 func (s *Server) SetAllowRemote(allow bool) {
 	s.AllowRemote = allow
 }
 
-func (s *Server) SetNetworkInfo(port int, lanURLs []string, isShared bool) {
+// SetNetworkInfo stores host, port, and detected LAN URLs.
+func (s *Server) SetNetworkInfo(host, port string, lanURLs []string) {
 	s.StaticPort = port
+	s.IsLANShared = host == "0.0.0.0"
 	s.LANURLs = lanURLs
-	s.IsLANShared = isShared
 }
 
-// JSON Helper functions
+func (s *Server) checkPINRateLimit() (bool, time.Duration) {
+	s.pinMu.Lock()
+	defer s.pinMu.Unlock()
+	if time.Now().Before(s.pinLockedUntil) {
+		return false, time.Until(s.pinLockedUntil)
+	}
+	return true, 0
+}
+
+func (s *Server) recordPINFailure() {
+	s.pinMu.Lock()
+	defer s.pinMu.Unlock()
+	s.pinFails++
+	if s.pinFails >= 5 {
+		s.pinLockedUntil = time.Now().Add(60 * time.Second)
+		s.pinFails = 0
+	}
+}
+
+func (s *Server) resetPINFailures() {
+	s.pinMu.Lock()
+	defer s.pinMu.Unlock()
+	s.pinFails = 0
+	s.pinLockedUntil = time.Time{}
+}
+
+// sendJSON writes a JSON response.
 func sendJSON(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if data != nil {
 		_ = json.NewEncoder(w).Encode(data)
 	}
 }
 
+// sendError writes a JSON error response.
 func sendError(w http.ResponseWriter, status int, msg string) {
-	log.Printf("API error %d: %s", status, msg)
 	sendJSON(w, status, map[string]string{"error": msg})
+}
+
+// readID extracts the numeric ID from the URL path.
+func readID(r *http.Request) (int64, bool) {
+	idStr := r.PathValue("id")
+	if idStr == "" {
+		parts := splitPath(r.URL.Path)
+		if len(parts) >= 2 {
+			idStr = parts[len(parts)-1]
+		}
+	}
+	if idStr == "" {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+func splitPath(path string) []string {
+	path = strings.Trim(path, "/")
+	if path == "" {
+		return nil
+	}
+	return strings.Split(path, "/")
 }
