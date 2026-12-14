@@ -34,7 +34,7 @@ func TestEmbeddedStaticServing(t *testing.T) {
 		{"/manifest.json", http.StatusOK, "icon-192x192.svg"},
 		{"/js/app.js", http.StatusOK, "App"},
 		{"/icons/icon-192x192.svg", http.StatusOK, "<svg"},
-		{"/kiosk", http.StatusOK, "kiosk-home"},
+		{"/bills", http.StatusOK, "RentBill"},
 		{"/js/nonexistent.js", http.StatusNotFound, ""},
 	}
 
@@ -49,5 +49,17 @@ func TestEmbeddedStaticServing(t *testing.T) {
 		if tc.wantBody != "" && !strings.Contains(rec.Body.String(), tc.wantBody) {
 			t.Errorf("GET %s: body missing %q", tc.url, tc.wantBody)
 		}
+		if tc.url == "/" && strings.Contains(rec.Body.String(), "kiosk-home") {
+			t.Errorf("GET %s: unexpected kiosk-home markup in index.html", tc.url)
+		}
+	}
+}
+
+func TestBuildLaunchURL(t *testing.T) {
+	if got := buildLaunchURL("127.0.0.1:8080", ""); got != "http://127.0.0.1:8080" {
+		t.Fatalf("buildLaunchURL without token: got %q, want %q", got, "http://127.0.0.1:8080")
+	}
+	if got := buildLaunchURL("127.0.0.1:8080", "secret"); got != "http://127.0.0.1:8080?token=secret" {
+		t.Fatalf("buildLaunchURL with token: got %q, want %q", got, "http://127.0.0.1:8080?token=secret")
 	}
 }

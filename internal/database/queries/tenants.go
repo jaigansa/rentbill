@@ -285,7 +285,7 @@ func GetTenantLedger(db *database.DB, tenantID int64) (*database.TenantLedger, e
 			})
 		}
 
-		charge := bill.Rent + bill.MaintenanceCharge + bill.EBAmount + bill.WaterAmount - bill.DiscountAmount
+		charge := bill.Rent + bill.MaintenanceCharge + bill.EBAmount + bill.WaterAmount + bill.ExtraCharge - bill.DiscountAmount
 		if i > 0 && !carriedTargets[bill.ID] && bill.PreviousBalance != 0 {
 			charge += bill.PreviousBalance
 		}
@@ -300,6 +300,13 @@ func GetTenantLedger(db *database.DB, tenantID int64) (*database.TenantLedger, e
 			desc += " + EB"
 		} else if bill.WaterAmount > 0 {
 			desc += " + Water"
+		}
+		if bill.ExtraCharge > 0 {
+			if bill.ExtraChargeNote != "" {
+				desc += " + " + bill.ExtraChargeNote
+			} else {
+				desc += " + Extra/Late Fee"
+			}
 		}
 
 		rawEntries = append(rawEntries, rawEntry{

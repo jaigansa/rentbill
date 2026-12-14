@@ -10,8 +10,10 @@ import (
 // GetDashboardSummary returns financial summary for the dashboard.
 func GetDashboardSummary(db *database.DB) (*database.DashboardSummary, error) {
 	var summary database.DashboardSummary
-	currentMonth := time.Now().Format("2006-01")
-	today := time.Now().Format("2006-01-02")
+	now := time.Now()
+	currentMonth := now.Format("2006-01")
+	today := now.Format("2006-01-02")
+	prevBillingMonth := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, now.Location()).Format("2006-01")
 
 	// Total collected (all time).
 	err := db.QueryRow(`SELECT COALESCE(SUM(amount), 0) FROM payments WHERE deleted_at IS NULL`).Scan(&summary.TotalCollected)
@@ -73,13 +75,15 @@ func GetDashboardSummary(db *database.DB) (*database.DashboardSummary, error) {
 	}
 	summary.DepositsHeld = roundINR(summary.DepositsHeld)
 
-	// Unbilled tenants: active tenants with no bill for the current billing month.
+	// Unbilled tenants: active tenants eligible for the completed billing month (matches Bills default).
 	err = db.QueryRow(`
 		SELECT COUNT(*) FROM tenants t
-		WHERE t.is_active = 1 AND NOT EXISTS (
-			SELECT 1 FROM bills b
-			WHERE b.tenant_id = t.id AND b.billing_month = ? AND b.deleted_at IS NULL
-		)`, currentMonth).Scan(&summary.UnbilledTenants)
+		WHERE t.is_active = 1
+			AND (COALESCE(t.move_in_date, '') = '' OR substr(t.move_in_date, 1, 7) <= ?)
+			AND NOT EXISTS (
+				SELECT 1 FROM bills b
+				WHERE b.tenant_id = t.id AND b.billing_month = ? AND b.deleted_at IS NULL
+			)`, prevBillingMonth, prevBillingMonth).Scan(&summary.UnbilledTenants)
 	if err != nil {
 		return nil, fmt.Errorf("unbilled tenants: %w", err)
 	}
@@ -111,7 +115,7 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 			SELECT substr(expense_date, 1, 7) AS m FROM expenses WHERE deleted_at IS NULL
 		)
 		SELECT m,
-			COALESCE((SELECT SUM(rent + COALESCE(maintenance_charge, 0) + eb_amount + water_amount - discount_amount) FROM bills WHERE deleted_at IS NULL AND billing_month = months.m), 0),
+			COALESCE((SELECT SUM(rent + COALESCE(maintenance_charge, 0) + eb_amount + water_amount + COALESCE(extra_charge, 0) - discount_amount) FROM bills WHERE deleted_at IS NULL AND billing_month = months.m), 0),
 			COALESCE((SELECT SUM(amount) FROM payments WHERE deleted_at IS NULL AND substr(payment_date, 1, 7) = months.m), 0),
 			COALESCE((SELECT SUM(amount) FROM expenses WHERE deleted_at IS NULL AND substr(expense_date, 1, 7) = months.m), 0)
 		FROM months

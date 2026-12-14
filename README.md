@@ -41,7 +41,7 @@ public/
 ├── index.html       # Vertical left nav (collapsible), PWA shell, 6 tab views
 ├── css/style.css
 ├── js/api.js        # fetchWithAuth, all API clients, formatINR
-├── js/app.js        # App orchestrator, nav toggle, kiosk detection
+├── js/app.js        # App orchestrator, nav toggle
 ├── js/views/*.js    # Per-tab view modules
 ├── js/lucide.min.js
 ├── manifest.json    # PWA manifest
@@ -59,7 +59,7 @@ go.mod / go.sum
 | GUI (default) | none | Binds `127.0.0.1:8080`, opens Chromium app window |
 | Headless | `-server` | HTTP server only, no GUI window |
 | LAN sharing | `-share` | Binds `0.0.0.0` so LAN devices can reach it |
-| Kiosk | `-kiosk` | Full-screen Chromium for dedicated tablet (PIN-protected) |
+| Kiosk | `-kiosk` | Full-screen Chromium browser (`--kiosk`) |
 | Token auth | `-token` | Enforces `X-RentBill-Token` on `/api/` except `/api/health` |
 | Reset PIN | `-reset-pin` | Disables PIN and exits |
 
@@ -114,18 +114,16 @@ Enable in **Settings** (or via API `POST /api/settings`):
 
 Then open any bill and click **Print Receipt** — silent receipt output directly to the printer.
 
-## Kiosk Mode
+## Full-Screen Kiosk Browser
 
-For a dedicated tablet mounted at the property:
+For a dedicated full-screen Chromium window (no address bar, no window frame):
 
 ```bash
 ./rentbill -kiosk -port 8080
 ```
 
-- Full-screen Chromium, no address bar, no taskbar
-- PIN required to exit or access Settings/Backup
-- Touch buttons: "Collect Rent", "Print Receipt", "View Tenants", "Daily Report"
-- Auto-returns to home after inactivity
+- Launches Chromium with `--kiosk` showing the standard RentBill interface
+- Optional 4-digit PIN lock can be configured in **Settings**
 
 ## Security
 
@@ -176,7 +174,6 @@ All cross-compiles use `CGO_ENABLED=0`.
 5. Tests must pass before considering a change done.
 6. INR only — no currency field, no GST/tax.
 7. Arrears always carry into next month's `previous_balance`.
-8. Kiosk mode requires PIN.
 
 ## License
 

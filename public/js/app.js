@@ -10,10 +10,7 @@ function escapeHtml(str) {
 var App = window.App = (() => {
   let currentTab = 'dashboard';
   let navCollapsed = localStorage.getItem('nav_collapsed') === 'true';
-  let isKiosk = window.location.search.includes('kiosk=1') || window.location.pathname === '/kiosk';
-  let kioskIdleTimer = null;
   let toastTimer = null;
-  let pendingAdminAction = null;
   const actionMenuRegistry = new Map();
   let actionMenuSeq = 0;
   let openActionRow = null;
@@ -97,17 +94,11 @@ var App = window.App = (() => {
         Auth.pinEnabled = true;
         const lockBtn = document.getElementById('btn-lock-app');
         if (lockBtn) lockBtn.style.display = 'inline-flex';
-        if (pendingAdminAction) {
-          const fn = pendingAdminAction;
-          pendingAdminAction = null;
-          fn();
-        } else {
-          await switchTab(currentTab);
-          if (currentTab !== 'dashboard') {
-            const mods = tabModules();
-            if (mods.dashboard && mods.dashboard.loadStats) {
-              await mods.dashboard.loadStats();
-            }
+        await switchTab(currentTab);
+        if (currentTab !== 'dashboard') {
+          const mods = tabModules();
+          if (mods.dashboard && mods.dashboard.loadStats) {
+            await mods.dashboard.loadStats();
           }
         }
       } catch (err) {
@@ -172,26 +163,17 @@ var App = window.App = (() => {
     });
 
     window.addEventListener('hashchange', () => {
-      if (isKiosk) return;
       const hashTab = (window.location.hash || '').replace(/^#/, '').trim();
       if (hashTab && Object.prototype.hasOwnProperty.call(titles, hashTab) && hashTab !== currentTab) {
         switchTab(hashTab);
       }
     });
 
-    if (isKiosk) {
-      document.body.classList.add('kiosk-mode');
-      setupKioskIdleReset();
-      showKioskHome();
-    }
-
     lucide.createIcons();
 
     const authed = await Auth.check();
     if (authed) {
-      if (!isKiosk) {
-        await switchTab(currentTab);
-      }
+      await switchTab(currentTab);
     }
   }
 
@@ -217,11 +199,9 @@ var App = window.App = (() => {
     }
     closeRowMenu();
     currentTab = tabId;
-    if (!isKiosk) {
-      localStorage.setItem('rb_active_tab', tabId);
-      if (window.location.hash !== '#' + tabId) {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search + '#' + tabId);
-      }
+    localStorage.setItem('rb_active_tab', tabId);
+    if (window.location.hash !== '#' + tabId) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + '#' + tabId);
     }
 
     navItems.forEach((item) => {
@@ -252,64 +232,6 @@ var App = window.App = (() => {
     lucide.createIcons();
   }
 
-  // ── Kiosk Mode ──
-  function showKioskHome() {
-    document.getElementById('kiosk-home').classList.add('active');
-    clearTimeout(kioskIdleTimer);
-  }
-
-  function openKioskSection(tabId) {
-    document.getElementById('kiosk-home').classList.remove('active');
-    switchTab(tabId);
-    resetKioskIdleTimer();
-  }
-
-  async function exitKioskAdmin() {
-    const goSettings = () => {
-      document.getElementById('kiosk-home').classList.remove('active');
-      switchTab('settings');
-      resetKioskIdleTimer();
-    };
-    const status = await API.authStatus().catch(() => ({ pin_enabled: false }));
-    if (status.pin_enabled) {
-      pendingAdminAction = goSettings;
-      Auth.lockApp('Enter Admin PIN to access Settings');
-      return;
-    }
-    goSettings();
-  }
-
-  function setupKioskIdleReset() {
-    ['pointerdown', 'keydown', 'scroll'].forEach((evt) => {
-      document.addEventListener(evt, resetKioskIdleTimer, { passive: true });
-    });
-  }
-
-  function resetKioskIdleTimer() {
-    if (!isKiosk) return;
-    clearTimeout(kioskIdleTimer);
-    if (!document.getElementById('kiosk-home').classList.contains('active')) {
-      kioskIdleTimer = setTimeout(() => {
-        closeAllModals();
-        showKioskHome();
-      }, 30000);
-    }
-  }
-
-  async function printLastBill() {
-    try {
-      const bills = await API.getBills();
-      if (!bills || bills.length === 0) {
-        showToast('No bills found to print', 'warning');
-        return;
-      }
-      await API.printBill(bills[0].id);
-      showToast(`Printed receipt for ${bills[0].bill_number}`, 'success');
-    } catch (err) {
-      showToast('Print failed: ' + err.message, 'error');
-    }
-  }
-
   // ── Modals ──
   function openModal(id) {
     const el = document.getElementById(id);
@@ -319,42 +241,6 @@ var App = window.App = (() => {
   function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.classList.remove('open');
-  }
-
-  function closeAllModals() {
-    document.querySelectorAll('.modal-overlay.open').forEach((m) => m.classList.remove('open'));
-  }
-
-  // ── LAN Share ──
-  async function openLANShare() {
-    const body = document.getElementById('lan-share-body');
-    try {
-      const info = await API.getInfo();
-      const urls = info.lan_urls || [];
-      if (!info.is_lan_shared || urls.length === 0) {
-        body.innerHTML = `
-          <p style="font-size:0.9rem;color:var(--text-muted);margin-bottom:0.75rem;">
-            RentBill is currently bound locally on <code>${escapeHtml(window.location.origin)}</code>.
-          </p>
-          <p style="font-size:0.85rem;color:var(--text-muted);">
-            To access from phones on the same Wi-Fi, start RentBill with <code>./rentbill -share</code> or <code>make share</code>.
-          </p>`;
-      } else {
-        body.innerHTML = `
-          <p style="font-size:0.88rem;color:var(--text-muted);margin-bottom:0.75rem;">
-            Open any of these URLs on a phone or tablet connected to the same Wi-Fi:
-          </p>
-          ${urls.map((u) => `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.55rem 0.75rem;border:1px solid var(--border);border-radius:0.5rem;margin-bottom:0.5rem;">
-              <code class="selectable">${escapeHtml(u)}</code>
-              <button class="btn btn-sm btn-outline" onclick="navigator.clipboard.writeText('${escapeHtml(u)}').then(()=>App.showToast('Copied URL','success'))">Copy</button>
-            </div>
-          `).join('')}`;
-      }
-      openModal('modal-lan-share');
-    } catch (err) {
-      showToast('Failed to load network info', 'error');
-    }
   }
 
   function actionMenuButton(items) {
@@ -433,11 +319,6 @@ var App = window.App = (() => {
     closeMobileNav,
     openModal,
     closeModal,
-    openLANShare,
-    showKioskHome,
-    openKioskSection,
-    exitKioskAdmin,
-    printLastBill,
     actionMenuButton,
     openRowMenu,
     runRowAction,
@@ -445,7 +326,6 @@ var App = window.App = (() => {
     showToast,
     refreshIcons,
     formatINR: API.formatINR,
-    isKiosk: () => isKiosk,
   };
 })();
 

@@ -100,6 +100,7 @@ var AppCreditNotes = window.AppCreditNotes = (() => {
       }
       App.closeModal('modal-credit-note');
       await loadCreditNotes();
+      if (window.AppDashboard) AppDashboard.loadStats();
     } catch (err) {
       App.showToast(err.message, 'error');
     }
@@ -111,6 +112,7 @@ var AppCreditNotes = window.AppCreditNotes = (() => {
       await API.deleteCreditNote(id);
       App.showToast('Credit note voided', 'success');
       await loadCreditNotes();
+      if (window.AppDashboard) AppDashboard.loadStats();
     } catch (err) {
       App.showToast('Void failed: ' + err.message, 'error');
     }

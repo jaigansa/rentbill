@@ -60,6 +60,8 @@ type Bill struct {
 	WaterUnits          float64 `json:"water_units"`
 	WaterRate           float64 `json:"water_rate"`
 	WaterAmount         float64 `json:"water_amount"`
+	ExtraCharge         float64 `json:"extra_charge"`
+	ExtraChargeNote     string  `json:"extra_charge_note"`
 	PreviousBalance     float64 `json:"previous_balance"`
 	DiscountAmount      float64 `json:"discount_amount"`
 	TotalAmount         float64 `json:"total_amount"`
@@ -137,6 +139,8 @@ type UtilityCharges struct {
 	WaterUnits        float64 `json:"water_units"`
 	WaterRate         float64 `json:"water_rate"`
 	WaterAmount       float64 `json:"water_amount"`
+	ExtraCharge       float64 `json:"extra_charge"`
+	ExtraChargeNote   string  `json:"extra_charge_note"`
 }
 
 // BatchBillEntry is a single tenant's data for monthly batch billing.

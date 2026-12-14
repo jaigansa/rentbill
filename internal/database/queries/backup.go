@@ -176,12 +176,14 @@ func RestoreBackup(db *database.DB, data []byte) error {
 			INSERT INTO bills (id, bill_number, tenant_id, property_id, billing_month, issue_date, due_date,
 				rent, maintenance_charge, eb_prev_reading, eb_curr_reading, eb_units, eb_rate, eb_amount,
 				water_mode, water_prev_reading, water_curr_reading, water_units, water_rate, water_amount,
+				extra_charge, extra_charge_note,
 				previous_balance, discount_amount, total_amount, paid_amount, status, notes,
 				carried_to_bill_id, created_at, updated_at, deleted_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			b.ID, b.BillNumber, b.TenantID, b.PropertyID, b.BillingMonth, b.IssueDate, b.DueDate,
 			b.Rent, b.MaintenanceCharge, b.EBPrevReading, b.EBCurrReading, b.EBUnits, b.EBRate, b.EBAmount,
 			wm, b.WaterPrevReading, b.WaterCurrReading, b.WaterUnits, b.WaterRate, b.WaterAmount,
+			b.ExtraCharge, b.ExtraChargeNote,
 			b.PreviousBalance, b.DiscountAmount, b.TotalAmount, b.PaidAmount, b.Status, b.Notes,
 			carriedTo, b.CreatedAt, b.UpdatedAt, deletedAt,
 		); err != nil {

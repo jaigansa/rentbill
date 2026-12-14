@@ -3,10 +3,12 @@
 var AppBills = window.AppBills = (() => {
   let previewMonth = '';
   let previewItems = [];
+  let batchSubmitting = false;
   let allBills = [];
   let cachedTenants = [];
   let cachedSettings = {};
   let activeShareTarget = { billId: null, phone: '', email: '' };
+  let currentBillPDFTitle = '';
 
   const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
   const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -33,6 +35,16 @@ var AppBills = window.AppBills = (() => {
     return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
   }
 
+  function defaultCurrentMonthDueDate(settings = {}) {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const rawDay = parseInt(settings.due_date_day || '5', 10);
+    const dueDay = (rawDay >= 1 && rawDay <= 31) ? rawDay : 5;
+    const lastDay = new Date(y, m + 1, 0).getDate();
+    return `${y}-${String(m + 1).padStart(2, '0')}-${String(Math.min(dueDay, lastDay)).padStart(2, '0')}`;
+  }
+
   async function init() {
     const batchMonthEl = document.getElementById('batch-month');
     if (!batchMonthEl.value) {
@@ -40,6 +52,21 @@ var AppBills = window.AppBills = (() => {
     }
     previewMonth = batchMonthEl.value;
     await loadBills();
+  }
+
+  async function onBatchMonthChange() {
+    const wrap = document.getElementById('batch-preview-wrap');
+    if (wrap && wrap.style.display !== 'none') {
+      await loadPreview();
+    } else {
+      previewItems = [];
+      previewMonth = document.getElementById('batch-month')?.value || '';
+    }
+  }
+
+  function closePreview() {
+    const wrap = document.getElementById('batch-preview-wrap');
+    if (wrap) wrap.style.display = 'none';
   }
 
   async function loadPreview() {
@@ -52,7 +79,7 @@ var AppBills = window.AppBills = (() => {
 
     try {
       previewItems = (await API.getBatchPreview(previewMonth)) || [];
-      document.getElementById('preview-title').textContent = `Batch Preview — ${previewMonth}`;
+      document.getElementById('preview-title').textContent = `Batch Bills — ${formatShortMonth(previewMonth)}`;
       renderPreview();
       document.getElementById('batch-preview-wrap').style.display = 'block';
     } catch (err) {
@@ -61,76 +88,148 @@ var AppBills = window.AppBills = (() => {
   }
 
   function renderPreview() {
-    const tbody = document.getElementById('preview-table-body');
-    tbody.innerHTML = '';
+    const readyList = document.getElementById('preview-ready-list');
+    const billedWrap = document.getElementById('preview-billed-wrap');
+    const billedLabel = document.getElementById('preview-billed-label');
+    const billedChips = document.getElementById('preview-billed-chips');
+    readyList.innerHTML = '';
+    billedChips.innerHTML = '';
 
     if (previewItems.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--text-muted);">No active tenants found.</td></tr>`;
+      readyList.innerHTML = `<div class="batch-empty">No active tenants found for ${escapeHtml(formatShortMonth(previewMonth))}.</div>`;
+      billedWrap.style.display = 'none';
+      updateBatchSummary();
       return;
     }
 
-    for (const item of previewItems) {
-      const tid = item.tenant_id;
-      const disabled = item.already_billed ? 'disabled' : '';
-      const statusText = item.already_billed ? 'Already billed' : 'Ready';
-      const badgeClass = item.already_billed ? 'status-PAID' : 'status-SENT';
-      const wm = item.water_mode || 'fixed';
+    const readyItems = previewItems.filter((i) => !i.already_billed);
+    const billedItems = previewItems.filter((i) => i.already_billed);
 
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>
-          ${item.already_billed ? '' : `<input type="checkbox" class="preview-check" data-tenant="${tid}" checked>`}
-        </td>
-        <td>
-          <strong>${escapeHtml(item.tenant_name)}</strong>
-          <div style="font-size:0.75rem;color:var(--text-muted);">${escapeHtml(item.property_name || '')}</div>
-        </td>
-        <td class="amount-inr">${API.formatINR(item.rent || 0)}</td>
-        <td>
-          <input type="number" id="maint-${tid}" class="form-input" value="${item.maintenance_charge || 0}" step="0.01" min="0" style="width:68px;padding:0.3rem 0.35rem;font-size:0.8rem;" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-        </td>
-        <td>
-          <div style="display:flex;gap:0.2rem;align-items:center;">
-            <input type="number" id="eb-prev-${tid}" class="form-input" value="${item.eb_prev_reading || 0}" step="0.01" min="0" title="EB Prev" style="width:54px;padding:0.3rem 0.35rem;font-size:0.8rem;" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-            <span>→</span>
-            <input type="number" id="eb-curr-${tid}" class="form-input" placeholder="Curr" step="0.01" min="0" title="EB Curr" style="width:54px;padding:0.3rem 0.35rem;font-size:0.8rem;" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-            <span>×</span>
-            <input type="number" id="eb-rate-${tid}" class="form-input" value="${item.eb_rate || 0}" step="0.01" min="0" title="Rate ₹/unit" style="width:46px;padding:0.3rem 0.35rem;font-size:0.8rem;" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-          </div>
-          <div id="eb-calc-${tid}" style="font-size:0.74rem;color:var(--text-muted);margin-top:0.2rem;">0 u = ₹0.00</div>
-        </td>
-        <td>
-          <div style="display:flex;gap:0.2rem;align-items:center;margin-bottom:0.2rem;">
-            <select id="w-mode-${tid}" class="form-input" style="width:72px;padding:0.28rem 0.3rem;font-size:0.8rem;" ${disabled} onchange="AppBills.togglePreviewWaterMode(${tid})">
-              <option value="fixed" ${wm === 'fixed' ? 'selected' : ''}>Fixed</option>
-              <option value="unit" ${wm === 'unit' ? 'selected' : ''}>Unit</option>
-            </select>
-            <input type="number" id="w-fixed-${tid}" class="form-input" value="${item.water_fixed || 0}" step="0.01" min="0" title="Fixed Water ₹" style="width:68px;padding:0.28rem 0.35rem;font-size:0.8rem;display:${wm === 'fixed' ? 'block' : 'none'};" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-          </div>
-          <div id="w-unit-wrap-${tid}" style="display:${wm === 'unit' ? 'flex' : 'none'};gap:0.2rem;align-items:center;">
-            <input type="number" id="w-prev-${tid}" class="form-input" value="${item.water_prev_reading || 0}" step="0.01" min="0" title="Water Prev" style="width:52px;padding:0.28rem 0.3rem;font-size:0.8rem;" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-            <span>→</span>
-            <input type="number" id="w-curr-${tid}" class="form-input" placeholder="Curr" step="0.01" min="0" title="Water Curr" style="width:52px;padding:0.28rem 0.3rem;font-size:0.8rem;" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-            <span>×</span>
-            <input type="number" id="w-rate-${tid}" class="form-input" value="${item.water_rate || 0}" step="0.01" min="0" title="Rate ₹/unit" style="width:44px;padding:0.28rem 0.3rem;font-size:0.8rem;" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-          </div>
-          <div id="w-calc-${tid}" style="font-size:0.74rem;color:var(--text-muted);">${wm === 'fixed' ? API.formatINR(item.water_fixed || 0) : '0 u = ₹0.00'}</div>
-        </td>
-        <td class="amount-inr">${API.formatINR(item.previous_balance || 0)}</td>
-        <td>
-          <input type="number" id="disc-${tid}" class="form-input" value="0" step="0.01" min="0" style="width:62px;padding:0.3rem 0.35rem;font-size:0.8rem;" ${disabled} oninput="AppBills.updatePreviewRow(${tid})">
-        </td>
-        <td class="amount-inr"><strong id="prev-total-${tid}">${API.formatINR(item.total_due || 0)}</strong></td>
-        <td><span class="status-badge ${badgeClass}">${statusText}</span></td>
-      `;
-      tbody.appendChild(tr);
+    if (readyItems.length === 0) {
+      readyList.innerHTML = `<div class="batch-empty">All ${billedItems.length} active ${billedItems.length === 1 ? 'tenant is' : 'tenants are'} already billed for ${escapeHtml(formatShortMonth(previewMonth))}.</div>`;
     }
+
+    for (const item of readyItems) {
+      const tid = item.tenant_id;
+      const wm = item.water_mode || 'fixed';
+      const hasArrears = (item.previous_balance || 0) > 0;
+
+      const card = document.createElement('div');
+      card.className = 'batch-item';
+      card.id = `batch-item-${tid}`;
+      card.innerHTML = `
+        <div class="batch-item-head">
+          <label class="batch-item-title">
+            <input type="checkbox" class="preview-check" data-tenant="${tid}" checked onchange="AppBills.onPreviewCheckChange(${tid})">
+            <strong>${escapeHtml(item.tenant_name)}</strong>
+            ${item.property_name ? `<span class="batch-item-prop">${escapeHtml(item.property_name)}</span>` : ''}
+          </label>
+          <div class="batch-item-totals">
+            <span>Rent ${API.formatINR(item.rent || 0)}</span>
+            ${hasArrears ? `<span class="batch-arrear-tag">+ Arrears ${API.formatINR(item.previous_balance)}</span>` : ''}
+            <span class="batch-due-pill">Due: <strong id="prev-total-${tid}">${API.formatINR(item.total_due || 0)}</strong></span>
+            <span class="status-badge status-SENT">Ready</span>
+          </div>
+        </div>
+        <div class="batch-fields-grid">
+          <div class="batch-field-box">
+            <div class="batch-field-top">
+              <span>Electricity (EB)</span>
+              <span class="batch-calc" id="eb-calc-${tid}">0 u = ₹0.00</span>
+            </div>
+            <div class="batch-input-row-3">
+              <label class="batch-mini-field">
+                <span>Prev</span>
+                <input type="number" id="eb-prev-${tid}" class="form-input batch-input" value="${item.eb_prev_reading || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+              <label class="batch-mini-field">
+                <span>Curr</span>
+                <input type="number" id="eb-curr-${tid}" class="form-input batch-input" placeholder="Curr" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+              <label class="batch-mini-field">
+                <span>Rate ₹/u</span>
+                <input type="number" id="eb-rate-${tid}" class="form-input batch-input" value="${item.eb_rate || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+            </div>
+          </div>
+
+          <div class="batch-field-box">
+            <div class="batch-field-top">
+              <span style="display:inline-flex;align-items:center;gap:0.4rem;">
+                <span>Water</span>
+                <select id="w-mode-${tid}" class="batch-water-select" onchange="AppBills.togglePreviewWaterMode(${tid})">
+                  <option value="fixed" ${wm === 'fixed' ? 'selected' : ''}>Fixed</option>
+                  <option value="unit" ${wm === 'unit' ? 'selected' : ''}>Unit</option>
+                </select>
+              </span>
+              <span class="batch-calc" id="w-calc-${tid}">${wm === 'fixed' ? `Fixed: ${API.formatINR(item.water_fixed || 0)}` : '0 u = ₹0.00'}</span>
+            </div>
+            <div id="w-fixed-wrap-${tid}" style="display:${wm === 'fixed' ? 'block' : 'none'};">
+              <label class="batch-mini-field">
+                <span>Fixed Amount ₹</span>
+                <input type="number" id="w-fixed-${tid}" class="form-input batch-input" value="${item.water_fixed || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+            </div>
+            <div id="w-unit-wrap-${tid}" class="batch-input-row-3" style="display:${wm === 'unit' ? 'grid' : 'none'};">
+              <label class="batch-mini-field">
+                <span>Prev</span>
+                <input type="number" id="w-prev-${tid}" class="form-input batch-input" value="${item.water_prev_reading || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+              <label class="batch-mini-field">
+                <span>Curr</span>
+                <input type="number" id="w-curr-${tid}" class="form-input batch-input" placeholder="Curr" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+              <label class="batch-mini-field">
+                <span>Rate ₹/u</span>
+                <input type="number" id="w-rate-${tid}" class="form-input batch-input" value="${item.water_rate || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+            </div>
+          </div>
+
+          <div class="batch-field-box">
+            <div class="batch-field-top">
+              <span>Adjustments</span>
+            </div>
+            <div class="batch-input-row-3">
+              <label class="batch-mini-field">
+                <span>Maint ₹</span>
+                <input type="number" id="maint-${tid}" class="form-input batch-input" value="${item.maintenance_charge || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+              <label class="batch-mini-field">
+                <span>Discount ₹</span>
+                <input type="number" id="disc-${tid}" class="form-input batch-input" value="0" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+              <label class="batch-mini-field">
+                <span>Extra Fee ₹</span>
+                <input type="number" id="extra-${tid}" class="form-input batch-input" value="0" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+              </label>
+            </div>
+            <input type="text" id="extra-note-${tid}" class="form-input batch-note-input" placeholder="Extra fee reason (optional)">
+          </div>
+        </div>
+      `;
+      readyList.appendChild(card);
+    }
+
+    if (billedItems.length > 0) {
+      billedWrap.style.display = 'block';
+      billedLabel.textContent = `Already Billed (${billedItems.length})`;
+      billedChips.innerHTML = billedItems
+        .map((i) => `<span class="batch-billed-chip">${escapeHtml(i.tenant_name)}${i.property_name ? ` (${escapeHtml(i.property_name)})` : ''} · Billed ✓</span>`)
+        .join('');
+    } else {
+      billedWrap.style.display = 'none';
+    }
+
+    updateBatchSummary();
   }
 
   function togglePreviewWaterMode(tid) {
     const mode = document.getElementById(`w-mode-${tid}`).value;
-    document.getElementById(`w-fixed-${tid}`).style.display = mode === 'fixed' ? 'block' : 'none';
-    document.getElementById(`w-unit-wrap-${tid}`).style.display = mode === 'unit' ? 'flex' : 'none';
+    const fixedWrap = document.getElementById(`w-fixed-wrap-${tid}`);
+    const unitWrap = document.getElementById(`w-unit-wrap-${tid}`);
+    if (fixedWrap) fixedWrap.style.display = mode === 'fixed' ? 'block' : 'none';
+    if (unitWrap) unitWrap.style.display = mode === 'unit' ? 'grid' : 'none';
     updatePreviewRow(tid);
   }
 
@@ -140,16 +239,18 @@ var AppBills = window.AppBills = (() => {
     const ebCurrRaw = document.getElementById(`eb-curr-${tid}`)?.value;
     const ebCurr = ebCurrRaw !== '' && ebCurrRaw !== undefined ? (parseFloat(ebCurrRaw) || 0) : 0;
     const ebRate = parseFloat(document.getElementById(`eb-rate-${tid}`)?.value) || 0;
+    const ebError = ebCurrRaw !== '' && ebCurrRaw !== undefined && ebCurr > 0 && ebCurr < ebPrev;
     const ebUnits = ebCurr > ebPrev ? round2(ebCurr - ebPrev) : 0;
     const ebAmount = round2(ebUnits * ebRate);
 
     const waterMode = document.getElementById(`w-mode-${tid}`)?.value || item.water_mode || 'fixed';
-    let waterPrev = 0, waterCurr = 0, waterUnits = 0, waterRate = 0, waterAmount = 0;
+    let waterPrev = 0, waterCurr = 0, waterUnits = 0, waterRate = 0, waterAmount = 0, waterError = false;
     if (waterMode === 'unit') {
       waterPrev = parseFloat(document.getElementById(`w-prev-${tid}`)?.value) || 0;
       const wCurrRaw = document.getElementById(`w-curr-${tid}`)?.value;
       waterCurr = wCurrRaw !== '' && wCurrRaw !== undefined ? (parseFloat(wCurrRaw) || 0) : 0;
       waterRate = parseFloat(document.getElementById(`w-rate-${tid}`)?.value) || 0;
+      waterError = wCurrRaw !== '' && wCurrRaw !== undefined && waterCurr > 0 && waterCurr < waterPrev;
       waterUnits = waterCurr > waterPrev ? round2(waterCurr - waterPrev) : 0;
       waterAmount = round2(waterUnits * waterRate);
     } else {
@@ -157,12 +258,15 @@ var AppBills = window.AppBills = (() => {
     }
 
     const maintenanceCharge = round2(parseFloat(document.getElementById(`maint-${tid}`)?.value) || 0);
+    const extraCharge = round2(parseFloat(document.getElementById(`extra-${tid}`)?.value) || 0);
+    const extraChargeNote = (document.getElementById(`extra-note-${tid}`)?.value || '').trim();
     const discount = parseFloat(document.getElementById(`disc-${tid}`)?.value) || 0;
-    const total = Math.max(0, round2((item.rent || 0) + maintenanceCharge + ebAmount + waterAmount + (item.previous_balance || 0) - discount));
+    const total = Math.max(0, round2((item.rent || 0) + maintenanceCharge + ebAmount + waterAmount + extraCharge + (item.previous_balance || 0) - discount));
     return {
       maintenanceCharge,
-      ebPrev, ebCurr, ebUnits, ebRate, ebAmount,
-      waterMode, waterPrev, waterCurr, waterUnits, waterRate, waterAmount,
+      ebPrev, ebCurr, ebUnits, ebRate, ebAmount, ebError,
+      waterMode, waterPrev, waterCurr, waterUnits, waterRate, waterAmount, waterError,
+      extraCharge, extraChargeNote,
       discount, total,
     };
   }
@@ -173,35 +277,116 @@ var AppBills = window.AppBills = (() => {
     const v = computePreviewRowValues(item);
 
     const ebInfo = document.getElementById(`eb-calc-${tid}`);
-    if (v.ebCurr > 0 && v.ebCurr < v.ebPrev) {
+    const ebCurrInput = document.getElementById(`eb-curr-${tid}`);
+    if (v.ebError) {
       ebInfo.textContent = 'Curr < Prev!';
       ebInfo.style.color = 'var(--danger)';
+      if (ebCurrInput) ebCurrInput.classList.add('is-invalid');
     } else {
       ebInfo.textContent = `${v.ebUnits} u = ${API.formatINR(v.ebAmount)}`;
       ebInfo.style.color = 'var(--text-muted)';
+      if (ebCurrInput) ebCurrInput.classList.remove('is-invalid');
     }
 
     const wInfo = document.getElementById(`w-calc-${tid}`);
+    const wCurrInput = document.getElementById(`w-curr-${tid}`);
     if (v.waterMode === 'unit') {
-      if (v.waterCurr > 0 && v.waterCurr < v.waterPrev) {
+      if (v.waterError) {
         wInfo.textContent = 'Curr < Prev!';
         wInfo.style.color = 'var(--danger)';
+        if (wCurrInput) wCurrInput.classList.add('is-invalid');
       } else {
         wInfo.textContent = `${v.waterUnits} u = ${API.formatINR(v.waterAmount)}`;
         wInfo.style.color = 'var(--text-muted)';
+        if (wCurrInput) wCurrInput.classList.remove('is-invalid');
       }
     } else {
       wInfo.textContent = `Fixed: ${API.formatINR(v.waterAmount)}`;
       wInfo.style.color = 'var(--text-muted)';
+      if (wCurrInput) wCurrInput.classList.remove('is-invalid');
     }
 
+    const card = document.getElementById(`batch-item-${tid}`);
+    if (card) card.classList.toggle('is-invalid', v.ebError || v.waterError);
+
     document.getElementById(`prev-total-${tid}`).textContent = API.formatINR(v.total);
+    updateBatchSummary();
+  }
+
+  function updateBatchSummary() {
+    const summaryEl = document.getElementById('preview-summary');
+    const selectAllEl = document.getElementById('preview-select-all');
+    const genBtn = document.getElementById('btn-batch-generate-selected');
+    const readyItems = previewItems.filter((i) => !i.already_billed);
+    const billedCount = previewItems.length - readyItems.length;
+
+    let selectedCount = 0;
+    let totalDue = 0;
+    document.querySelectorAll('.preview-check').forEach((cb) => {
+      const tid = parseInt(cb.dataset.tenant, 10);
+      const card = document.getElementById(`batch-item-${tid}`);
+      if (card) card.classList.toggle('is-skipped', !cb.checked);
+      if (!cb.checked) return;
+      selectedCount++;
+      const item = readyItems.find((i) => i.tenant_id === tid);
+      if (item) totalDue += computePreviewRowValues(item).total;
+    });
+
+    if (summaryEl) {
+      if (readyItems.length === 0) {
+        summaryEl.textContent = billedCount > 0
+          ? `${billedCount} already billed · 0 ready`
+          : 'No active tenants';
+      } else {
+        const parts = [`${selectedCount}/${readyItems.length} ready selected`];
+        if (billedCount > 0) parts.push(`${billedCount} already billed`);
+        parts.push(`Batch Total: ${API.formatINR(totalDue)}`);
+        summaryEl.textContent = parts.join(' · ');
+      }
+    }
+
+    if (selectAllEl) {
+      selectAllEl.disabled = readyItems.length === 0;
+      selectAllEl.checked = readyItems.length > 0 && selectedCount === readyItems.length;
+      selectAllEl.indeterminate = selectedCount > 0 && selectedCount < readyItems.length;
+    }
+
+    if (genBtn) {
+      genBtn.disabled = batchSubmitting || selectedCount === 0;
+      genBtn.textContent = batchSubmitting
+        ? 'Generating...'
+        : (selectedCount > 0 ? `Generate Selected (${selectedCount})` : 'Generate Selected');
+    }
+  }
+
+  function onPreviewCheckChange() {
+    updateBatchSummary();
   }
 
   function toggleAllPreview(checked) {
     document.querySelectorAll('.preview-check').forEach((cb) => {
       cb.checked = checked;
     });
+    updateBatchSummary();
+  }
+
+  function validateBatchRows(selectedTids) {
+    for (const tid of selectedTids) {
+      const item = previewItems.find((i) => i.tenant_id === tid);
+      if (!item) continue;
+      const v = computePreviewRowValues(item);
+      if (v.ebError) {
+        App.showToast(`EB reading error for ${item.tenant_name}: Curr cannot be less than Prev`, 'error');
+        document.getElementById(`eb-curr-${tid}`)?.focus();
+        return false;
+      }
+      if (v.waterError) {
+        App.showToast(`Water reading error for ${item.tenant_name}: Curr cannot be less than Prev`, 'error');
+        document.getElementById(`w-curr-${tid}`)?.focus();
+        return false;
+      }
+    }
+    return true;
   }
 
   function buildBatchEntryFromRow(item) {
@@ -221,21 +406,26 @@ var AppBills = window.AppBills = (() => {
       water_units: v.waterUnits,
       water_rate: v.waterRate,
       water_amount: v.waterAmount,
+      extra_charge: v.extraCharge,
+      extra_charge_note: v.extraChargeNote,
       discount_amount: v.discount,
       notes: '',
     };
   }
 
   async function createBatchSelected() {
+    if (batchSubmitting) return;
     if (!previewMonth) {
       App.showToast('Select a month first', 'error');
       return;
     }
+    const selectedTids = [];
     const entries = [];
     document.querySelectorAll('.preview-check:checked').forEach((cb) => {
-      const tid = parseInt(cb.dataset.tenant);
+      const tid = parseInt(cb.dataset.tenant, 10);
       const item = previewItems.find((i) => i.tenant_id === tid);
       if (!item) return;
+      selectedTids.push(tid);
       entries.push(buildBatchEntryFromRow(item));
     });
 
@@ -243,47 +433,13 @@ var AppBills = window.AppBills = (() => {
       App.showToast('No ready tenants selected', 'warning');
       return;
     }
+    if (!validateBatchRows(selectedTids)) return;
     await submitBatch(previewMonth, entries);
   }
 
-  async function createBatchAll() {
-    const month = document.getElementById('batch-month').value;
-    if (!month) {
-      App.showToast('Select a month first', 'error');
-      return;
-    }
-    previewMonth = month;
-    try {
-      const previewOpen = document.getElementById('batch-preview-wrap').style.display !== 'none';
-      if (!previewOpen || previewItems.length === 0) {
-        previewItems = (await API.getBatchPreview(month)) || [];
-      }
-      const entries = previewItems
-        .filter((i) => !i.already_billed)
-        .map((i) => (previewOpen && document.getElementById(`eb-prev-${i.tenant_id}`)
-          ? buildBatchEntryFromRow(i)
-          : {
-              tenant_id: i.tenant_id,
-              rent: i.rent || 0,
-              maintenance_charge: i.maintenance_charge || 0,
-              eb_prev_reading: i.eb_prev_reading || 0,
-              eb_rate: i.eb_rate || 0,
-              water_mode: i.water_mode || 'fixed',
-              water_amount: i.water_amount || 0,
-              discount_amount: 0,
-              notes: '',
-            }));
-      if (entries.length === 0) {
-        App.showToast(`All active tenants are already billed for ${month}`, 'info');
-        return;
-      }
-      await submitBatch(month, entries);
-    } catch (err) {
-      App.showToast('Batch failed: ' + err.message, 'error');
-    }
-  }
-
   async function submitBatch(month, entries) {
+    batchSubmitting = true;
+    updateBatchSummary();
     try {
       const result = await API.batchCreateBills(month, entries);
       const createdCount = (result.created || []).length;
@@ -294,10 +450,39 @@ var AppBills = window.AppBills = (() => {
       if (window.AppDashboard) AppDashboard.loadStats();
     } catch (err) {
       App.showToast('Batch create failed: ' + err.message, 'error');
+    } finally {
+      batchSubmitting = false;
+      updateBatchSummary();
+    }
+  }
+
+  function syncMonthFilterUI() {
+    const monthEl = document.getElementById('bill-month-filter');
+    const groupEl = document.getElementById('bill-month-group');
+    const allBtn = document.getElementById('btn-bill-all-months');
+    const hasMonth = Boolean(monthEl && monthEl.value);
+    if (monthEl) monthEl.classList.toggle('is-empty', !hasMonth);
+    if (groupEl) groupEl.classList.toggle('has-month', hasMonth);
+    if (allBtn) {
+      allBtn.classList.toggle('active', !hasMonth);
+      allBtn.setAttribute('aria-pressed', hasMonth ? 'false' : 'true');
+    }
+  }
+
+  async function clearMonthFilter() {
+    const monthEl = document.getElementById('bill-month-filter');
+    const hadMonth = Boolean(monthEl && monthEl.value);
+    if (monthEl) monthEl.value = '';
+    syncMonthFilterUI();
+    if (hadMonth || allBills.length === 0) {
+      await loadBills();
+    } else {
+      renderBills();
     }
   }
 
   async function loadBills() {
+    syncMonthFilterUI();
     try {
       const monthFilter = document.getElementById('bill-month-filter')?.value || '';
       allBills = (await API.getBills(monthFilter)) || [];
@@ -308,12 +493,14 @@ var AppBills = window.AppBills = (() => {
   }
 
   function renderBills() {
+    syncMonthFilterUI();
     const tbody = document.getElementById('bills-table-body');
     if (!tbody) return;
     tbody.innerHTML = '';
 
     const search = (document.getElementById('bill-search')?.value || '').trim().toLowerCase();
     const statusFilter = document.getElementById('bill-status-filter')?.value || '';
+    const monthFilter = document.getElementById('bill-month-filter')?.value || '';
 
     const filtered = allBills.filter((b) => {
       if (statusFilter === 'UNPAID') {
@@ -328,8 +515,16 @@ var AppBills = window.AppBills = (() => {
       return true;
     });
 
+    const countEl = document.getElementById('bills-filter-count');
+    if (countEl) {
+      const monthTag = monthFilter ? formatShortMonth(monthFilter) : 'All Months';
+      countEl.textContent = (search || statusFilter)
+        ? `${filtered.length} of ${allBills.length} · ${monthTag}`
+        : `${filtered.length} ${filtered.length === 1 ? 'bill' : 'bills'} · ${monthTag}`;
+    }
+
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--text-muted);">No bills found.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--text-muted);">${(search || statusFilter || monthFilter) ? 'No bills matching current filters.' : 'No bills found.'}</td></tr>`;
       return;
     }
 
@@ -342,6 +537,7 @@ var AppBills = window.AppBills = (() => {
       if (b.maintenance_charge > 0) extras.push(`Maint ${API.formatINR(b.maintenance_charge)}`);
       if (b.eb_amount > 0) extras.push(`EB ${API.formatINR(b.eb_amount)}`);
       if (b.water_amount > 0) extras.push(`Water ${API.formatINR(b.water_amount)}`);
+      if (b.extra_charge > 0) extras.push(`${b.extra_charge_note || 'Late Fee'} ${API.formatINR(b.extra_charge)}`);
       if (b.previous_balance > 0) extras.push(`Arr ${API.formatINR(b.previous_balance)}`);
 
       const actions = [
@@ -393,8 +589,10 @@ var AppBills = window.AppBills = (() => {
     const sel = document.getElementById('nb-tenant');
     sel.innerHTML = cachedTenants.map((t) => `<option value="${t.id}">${escapeHtml(t.name)} (${escapeHtml(t.property_name || '')})</option>`).join('');
     document.getElementById('nb-month').value = document.getElementById('batch-month').value || defaultBillingMonth();
+    document.getElementById('nb-extra').value = '0';
+    document.getElementById('nb-extra-note').value = '';
     document.getElementById('nb-disc').value = '0';
-    document.getElementById('nb-due').value = '';
+    document.getElementById('nb-due').value = defaultCurrentMonthDueDate(cachedSettings);
     document.getElementById('nb-notes').value = '';
     await onNewBillTenantChange();
     App.openModal('modal-new-bill');
@@ -505,8 +703,9 @@ var AppBills = window.AppBills = (() => {
     const eb = parseFloat(document.getElementById('nb-eb-amount').value) || 0;
     const water = parseFloat(document.getElementById('nb-water-amount').value) || 0;
     const prev = parseFloat(document.getElementById('nb-prev').value) || 0;
+    const extra = parseFloat(document.getElementById('nb-extra').value) || 0;
     const disc = parseFloat(document.getElementById('nb-disc').value) || 0;
-    const total = Math.max(0, round2(rent + maint + eb + water + prev - disc));
+    const total = Math.max(0, round2(rent + maint + eb + water + prev + extra - disc));
     document.getElementById('nb-total-preview').textContent = API.formatINR(total);
   }
 
@@ -526,6 +725,8 @@ var AppBills = window.AppBills = (() => {
     const water_rate = parseFloat(document.getElementById('nb-water-rate').value) || 0;
     const water_amount = parseFloat(document.getElementById('nb-water-amount').value) || 0;
     const previous_balance = parseFloat(document.getElementById('nb-prev').value) || 0;
+    const extra_charge = parseFloat(document.getElementById('nb-extra').value) || 0;
+    const extra_charge_note = document.getElementById('nb-extra-note').value.trim();
     const discount_amount = parseFloat(document.getElementById('nb-disc').value) || 0;
     const due_date = document.getElementById('nb-due').value;
     const notes = document.getElementById('nb-notes').value.trim();
@@ -552,6 +753,8 @@ var AppBills = window.AppBills = (() => {
         water_curr_reading,
         water_rate,
         water_amount,
+        extra_charge,
+        extra_charge_note,
         previous_balance,
         discount_amount,
         notes,
@@ -659,6 +862,7 @@ var AppBills = window.AppBills = (() => {
         ${bill.maintenance_charge > 0 ? `<div class="invoice-row"><span>Maintenance Charge</span><span class="amount-inr">${API.formatINR(bill.maintenance_charge)}</span></div>` : ''}
         ${hasEB ? `<div class="invoice-row invoice-row-breakdown"><div><div>Electricity (EB)</div><div class="invoice-sub">${escapeHtml(ebBreakdownParts.join(' | '))}</div></div><span class="amount-inr">${API.formatINR(bill.eb_amount)}</span></div>` : ''}
         ${hasWater ? `<div class="invoice-row invoice-row-breakdown"><div><div>Water (${waterIsUnit ? 'Unit' : 'Fixed'})</div>${waterBreakdownParts.length ? `<div class="invoice-sub">${escapeHtml(waterBreakdownParts.join(' | '))}</div>` : ''}</div><span class="amount-inr">${API.formatINR(bill.water_amount)}</span></div>` : ''}
+        ${bill.extra_charge > 0 ? `<div class="invoice-row"><span>${escapeHtml(bill.extra_charge_note || 'Late Fee / Extra Charge')}</span><span class="amount-inr">${API.formatINR(bill.extra_charge)}</span></div>` : ''}
         <div class="invoice-row"><span>Previous Balance / Arrears</span><span class="amount-inr">${API.formatINR(bill.previous_balance)}</span></div>
         <div class="invoice-row"><span>Discount</span><span class="amount-inr">-${API.formatINR(bill.discount_amount)}</span></div>
         <div class="invoice-row total"><span>Total Due</span><span class="amount-inr">${API.formatINR(bill.total_amount)}</span></div>
@@ -686,6 +890,14 @@ var AppBills = window.AppBills = (() => {
           <div class="form-group">
             <label class="form-label">Discount (₹)</label>
             <input type="number" id="bde-disc" class="form-input" step="0.01" min="0" value="${bill.discount_amount}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Extra / Late Fee (₹)</label>
+            <input type="number" id="bde-extra" class="form-input" step="0.01" min="0" value="${bill.extra_charge || 0}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Extra Fee Reason</label>
+            <input type="text" id="bde-extra-note" class="form-input" placeholder="Optional e.g. Late fee" value="${escapeHtml(bill.extra_charge_note || '')}">
           </div>
         </div>
         <div class="form-row">
@@ -747,8 +959,8 @@ var AppBills = window.AppBills = (() => {
         </div>
       </div>
 
-      <div class="section-title" style="margin-top:0.5rem;"><span>Payments Recorded</span></div>
-      <div class="table-wrap">
+      <div class="section-title ${payments.length === 0 ? 'no-print' : ''}" style="margin-top:0.5rem;"><span>Payments Recorded</span></div>
+      <div class="table-wrap ${payments.length === 0 ? 'no-print' : ''}">
         <table>
           <thead><tr><th>Date</th><th>Method</th><th>Ref #</th><th>Amount (₹)</th><th class="no-print">Actions</th></tr></thead>
           <tbody>${paymentsHtml}</tbody>
@@ -756,6 +968,7 @@ var AppBills = window.AppBills = (() => {
       </div>
     `;
 
+    currentBillPDFTitle = `${bill.bill_number}${bill.tenant_name ? ' - ' + bill.tenant_name : ''}`;
     document.getElementById('bd-footer').innerHTML = `
       ${payments.length === 0 ? `<button class="btn btn-sm btn-danger" onclick="AppBills.deleteBill(${bill.id})">Delete Bill</button>` : ''}
       <button class="btn btn-sm btn-outline" onclick="document.getElementById('bd-edit-box').style.display='block'">Edit</button>
@@ -763,7 +976,7 @@ var AppBills = window.AppBills = (() => {
       <button class="btn btn-sm btn-outline" onclick="AppBills.quickShare(${bill.id}, 'email')">Email</button>
       <button class="btn btn-sm btn-outline" onclick="AppBills.quickShare(${bill.id}, 'sms')">SMS</button>
       <button class="btn btn-sm btn-success" onclick="AppBills.quickShare(${bill.id}, 'whatsapp')">WhatsApp</button>
-      <button class="btn btn-sm btn-outline" onclick="window.print()">Print / PDF</button>
+      <button class="btn btn-sm btn-outline" onclick="AppBills.printPDF()">Print / PDF</button>
       <button class="btn btn-sm btn-outline" onclick="AppBills.printBill(${bill.id})">Print POS</button>
       ${!bill.carried_to_bill_id && balance > 0 ? `<button class="btn btn-sm btn-primary" onclick="App.closeModal('modal-bill-detail');AppBills.openCollectionModal(${bill.id});">Record Payment</button>` : ''}
     `;
@@ -803,6 +1016,8 @@ var AppBills = window.AppBills = (() => {
       water_curr_reading: parseFloat(document.getElementById('bde-w-curr').value) || 0,
       water_rate: parseFloat(document.getElementById('bde-w-rate').value) || 0,
       water_amount: parseFloat(document.getElementById('bde-w-amount').value) || 0,
+      extra_charge: parseFloat(document.getElementById('bde-extra').value) || 0,
+      extra_charge_note: document.getElementById('bde-extra-note').value.trim(),
       previous_balance: parseFloat(document.getElementById('bde-prev').value) || 0,
       discount_amount: parseFloat(document.getElementById('bde-disc').value) || 0,
       due_date: document.getElementById('bde-due').value,
@@ -881,6 +1096,10 @@ var AppBills = window.AppBills = (() => {
           : '';
         lines.push(`  (${meterPart}${bill.water_units} units at ${API.formatINR(bill.water_rate)}/unit)`);
       }
+    }
+    if (bill.extra_charge > 0) {
+      const extraLabel = bill.extra_charge_note || 'Late Fee / Extra Charge';
+      lines.push(`- ${extraLabel}: ${API.formatINR(bill.extra_charge)}`);
     }
     if (bill.previous_balance > 0) {
       lines.push(`- Previous Pending Balance: ${API.formatINR(bill.previous_balance)}`);
@@ -1026,6 +1245,17 @@ var AppBills = window.AppBills = (() => {
     }
   }
 
+  function printPDF() {
+    const prevTitle = document.title;
+    if (currentBillPDFTitle) document.title = currentBillPDFTitle;
+    const restore = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restore);
+    };
+    window.addEventListener('afterprint', restore);
+    window.print();
+  }
+
   async function printBill(id) {
     try {
       await API.printBill(id);
@@ -1066,12 +1296,15 @@ var AppBills = window.AppBills = (() => {
 
   return {
     init,
+    onBatchMonthChange,
     loadPreview,
+    closePreview,
     togglePreviewWaterMode,
     updatePreviewRow,
+    onPreviewCheckChange,
     toggleAllPreview,
     createBatchSelected,
-    createBatchAll,
+    clearMonthFilter,
     loadBills,
     renderBills,
     openNewBillModal,
@@ -1089,6 +1322,7 @@ var AppBills = window.AppBills = (() => {
     shareBill,
     sendShareChannel,
     quickShare,
+    printPDF,
     printBill,
     openCollectionModal,
   };
@@ -1100,8 +1334,32 @@ var AppCollections = window.AppCollections = (() => {
   function onBillSelect() {
     const sel = document.getElementById('coll-bill-select');
     const opt = sel.options[sel.selectedIndex];
+    const extraWrap = document.getElementById('coll-extra-wrap');
+    const extraEl = document.getElementById('coll-extra');
+    const extraNoteEl = document.getElementById('coll-extra-note');
+    const hintEl = document.getElementById('coll-extra-hint');
+    if (extraWrap) extraWrap.style.display = 'grid';
+    if (extraEl) extraEl.value = '0';
+    if (extraNoteEl) extraNoteEl.value = '';
+    if (hintEl) hintEl.textContent = '';
     if (opt && opt.dataset.due !== undefined && !document.getElementById('coll-edit-id').value) {
       document.getElementById('coll-amount').value = opt.dataset.due;
+    }
+  }
+
+  function onExtraChange() {
+    if (document.getElementById('coll-edit-id').value) return;
+    const sel = document.getElementById('coll-bill-select');
+    const opt = sel.options[sel.selectedIndex];
+    const due = parseFloat(opt && opt.dataset.due !== undefined ? opt.dataset.due : '0') || 0;
+    const extra = Math.max(0, Math.round((parseFloat(document.getElementById('coll-extra')?.value) || 0) * 100) / 100);
+    const total = Math.round((due + extra) * 100) / 100;
+    document.getElementById('coll-amount').value = total;
+    const hintEl = document.getElementById('coll-extra-hint');
+    if (hintEl) {
+      hintEl.textContent = extra > 0
+        ? `Bill due ${API.formatINR(due)} + Extra ${API.formatINR(extra)} = Collect ${API.formatINR(total)}`
+        : '';
     }
   }
 
@@ -1114,6 +1372,10 @@ var AppCollections = window.AppCollections = (() => {
       document.getElementById('coll-edit-id').value = paymentId;
       document.getElementById('coll-modal-title').textContent = 'Edit Payment';
       document.getElementById('coll-bill-group').style.display = 'none';
+      const extraWrap = document.getElementById('coll-extra-wrap');
+      const hintEl = document.getElementById('coll-extra-hint');
+      if (extraWrap) extraWrap.style.display = 'none';
+      if (hintEl) hintEl.textContent = '';
       document.getElementById('coll-amount').value = p.amount;
       document.getElementById('coll-method').value = p.payment_method;
       document.getElementById('coll-date').value = (p.payment_date || '').slice(0, 10);
@@ -1152,7 +1414,17 @@ var AppCollections = window.AppCollections = (() => {
           App.showToast('Select a bill', 'error');
           return;
         }
-        await API.recordPayment(billId, { amount, payment_date, payment_method, reference_no, notes });
+        const extra_charge = Math.max(0, parseFloat(document.getElementById('coll-extra')?.value) || 0);
+        const extra_charge_note = (document.getElementById('coll-extra-note')?.value || '').trim();
+        await API.recordPayment(billId, {
+          amount,
+          payment_date,
+          payment_method,
+          reference_no,
+          notes,
+          extra_charge,
+          extra_charge_note,
+        });
         App.closeModal('modal-collection');
         App.showToast('Payment recorded', 'success');
       }
@@ -1176,5 +1448,5 @@ var AppCollections = window.AppCollections = (() => {
     }
   }
 
-  return { onBillSelect, openEditPayment, savePayment, deletePayment };
+  return { onBillSelect, onExtraChange, openEditPayment, savePayment, deletePayment };
 })();

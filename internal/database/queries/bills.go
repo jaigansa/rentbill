@@ -24,6 +24,7 @@ const billSelectCols = `
 	b.billing_month, b.issue_date, b.due_date, b.rent, COALESCE(b.maintenance_charge, 0),
 	b.eb_prev_reading, b.eb_curr_reading, b.eb_units, b.eb_rate, b.eb_amount,
 	b.water_mode, b.water_prev_reading, b.water_curr_reading, b.water_units, b.water_rate, b.water_amount,
+	COALESCE(b.extra_charge, 0), COALESCE(b.extra_charge_note, ''),
 	b.previous_balance, b.discount_amount, b.total_amount, b.paid_amount, b.status, b.notes,
 	b.carried_to_bill_id, COALESCE(cb.bill_number, ''),
 	COALESCE(CASE WHEN cb.id IS NOT NULL AND (cb.total_amount <= 0 OR cb.paid_amount >= cb.total_amount) THEN 1 ELSE 0 END, 0),
@@ -88,6 +89,11 @@ func NormalizeUtilityCharges(u database.UtilityCharges, defaultEBRate float64, d
 		return u, fmt.Errorf("maintenance charge cannot be negative")
 	}
 	u.MaintenanceCharge = roundINR(u.MaintenanceCharge)
+	if u.ExtraCharge < 0 {
+		return u, fmt.Errorf("extra charge cannot be negative")
+	}
+	u.ExtraCharge = roundINR(u.ExtraCharge)
+	u.ExtraChargeNote = strings.TrimSpace(u.ExtraChargeNote)
 	if u.EBPrevReading < 0 || u.EBCurrReading < 0 || u.EBUnits < 0 || u.EBRate < 0 || u.EBAmount < 0 {
 		return u, fmt.Errorf("EB readings, units, rate, and amount cannot be negative")
 	}
@@ -229,7 +235,7 @@ func CreateBillWithUtilities(db *database.DB, tenantID, propertyID int64, billin
 		issueDate = time.Now().Format("2006-01-02")
 	}
 	if strings.TrimSpace(dueDate) == "" {
-		dueDate = computeDueDate(tx, billingMonth)
+		dueDate = computeDueDate(tx, issueDate)
 	}
 
 	var priorBillIDs []int64
@@ -400,7 +406,7 @@ func UpdateBill(db *database.DB, id int64, rent, previousBalance, discountAmount
 		return nil, err
 	}
 
-	totalAmount := roundINR(rent + normUtil.MaintenanceCharge + normUtil.EBAmount + normUtil.WaterAmount + previousBalance - discountAmount)
+	totalAmount := roundINR(rent + normUtil.MaintenanceCharge + normUtil.EBAmount + normUtil.WaterAmount + normUtil.ExtraCharge + previousBalance - discountAmount)
 	if totalAmount < 0 {
 		return nil, fmt.Errorf("total_amount cannot be negative")
 	}
@@ -411,12 +417,14 @@ func UpdateBill(db *database.DB, id int64, rent, previousBalance, discountAmount
 		SET rent = ?, maintenance_charge = ?,
 			eb_prev_reading = ?, eb_curr_reading = ?, eb_units = ?, eb_rate = ?, eb_amount = ?,
 			water_mode = ?, water_prev_reading = ?, water_curr_reading = ?, water_units = ?, water_rate = ?, water_amount = ?,
+			extra_charge = ?, extra_charge_note = ?,
 			previous_balance = ?, discount_amount = ?, total_amount = ?,
 			due_date = ?, notes = ?, updated_at = ?
 		WHERE id = ? AND deleted_at IS NULL`,
 		roundINR(rent), normUtil.MaintenanceCharge,
 		normUtil.EBPrevReading, normUtil.EBCurrReading, normUtil.EBUnits, normUtil.EBRate, normUtil.EBAmount,
 		normUtil.WaterMode, normUtil.WaterPrevReading, normUtil.WaterCurrReading, normUtil.WaterUnits, normUtil.WaterRate, normUtil.WaterAmount,
+		normUtil.ExtraCharge, normUtil.ExtraChargeNote,
 		roundINR(previousBalance), roundINR(discountAmount), totalAmount,
 		strings.TrimSpace(dueDate), strings.TrimSpace(notes), now, id,
 	)
@@ -541,11 +549,11 @@ func recalcCarryChainInTx(dbtx dbTx, billID int64) error {
 		}
 		newPrev = roundINR(newPrev)
 
-		var rent, maint, ebAmt, waterAmt, disc float64
+		var rent, maint, ebAmt, waterAmt, extraAmt, disc float64
 		err = dbtx.QueryRow(`
-			SELECT rent, COALESCE(maintenance_charge, 0), eb_amount, water_amount, discount_amount
+			SELECT rent, COALESCE(maintenance_charge, 0), eb_amount, water_amount, COALESCE(extra_charge, 0), discount_amount
 			FROM bills WHERE id = ? AND deleted_at IS NULL`, nextID).
-			Scan(&rent, &maint, &ebAmt, &waterAmt, &disc)
+			Scan(&rent, &maint, &ebAmt, &waterAmt, &extraAmt, &disc)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				return nil
@@ -553,7 +561,7 @@ func recalcCarryChainInTx(dbtx dbTx, billID int64) error {
 			return err
 		}
 
-		newTotal := roundINR(rent + maint + ebAmt + waterAmt + newPrev - disc)
+		newTotal := roundINR(rent + maint + ebAmt + waterAmt + extraAmt + newPrev - disc)
 		if _, err := dbtx.Exec(`
 			UPDATE bills SET previous_balance = ?, total_amount = ?, updated_at = ?
 			WHERE id = ? AND deleted_at IS NULL`,
@@ -607,11 +615,19 @@ func isOverdue(dueDate string) bool {
 
 // RecordPayment records a payment against a bill, updates paid_amount, and recalculates status.
 func RecordPayment(db *database.DB, billID int64, amount float64, paymentDate, paymentMethod, referenceNo, notes string) (*database.Payment, error) {
+	return RecordPaymentWithExtra(db, billID, amount, paymentDate, paymentMethod, referenceNo, notes, 0, "")
+}
+
+// RecordPaymentWithExtra records a payment and optionally adds a late fee / extra charge to the bill in one transaction.
+func RecordPaymentWithExtra(db *database.DB, billID int64, amount float64, paymentDate, paymentMethod, referenceNo, notes string, extraCharge float64, extraChargeNote string) (*database.Payment, error) {
 	if billID <= 0 {
 		return nil, fmt.Errorf("bill_id is required")
 	}
 	if amount <= 0 {
 		return nil, fmt.Errorf("payment amount must be positive")
+	}
+	if extraCharge < 0 {
+		return nil, fmt.Errorf("extra charge cannot be negative")
 	}
 	if strings.TrimSpace(paymentDate) == "" {
 		paymentDate = time.Now().Format("2006-01-02")
@@ -626,16 +642,41 @@ func RecordPayment(db *database.DB, billID int64, amount float64, paymentDate, p
 	}
 	defer tx.Rollback()
 
-	var exists int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM bills WHERE id = ? AND deleted_at IS NULL`, billID).Scan(&exists); err != nil {
+	var existingExtraNote string
+	err = tx.QueryRow(`SELECT COALESCE(extra_charge_note, '') FROM bills WHERE id = ? AND deleted_at IS NULL`, billID).Scan(&existingExtraNote)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("bill not found: %w", sql.ErrNoRows)
+		}
 		return nil, err
-	}
-	if exists == 0 {
-		return nil, fmt.Errorf("bill not found: %w", sql.ErrNoRows)
 	}
 
 	now := database.Now()
 	amt := roundINR(amount)
+	extra := roundINR(extraCharge)
+	extraNote := strings.TrimSpace(extraChargeNote)
+
+	if extra > 0 {
+		mergedNote := strings.TrimSpace(existingExtraNote)
+		if extraNote != "" {
+			if mergedNote == "" {
+				mergedNote = extraNote
+			} else if !strings.EqualFold(mergedNote, extraNote) {
+				mergedNote = mergedNote + "; " + extraNote
+			}
+		}
+		if _, err := tx.Exec(`
+			UPDATE bills
+			SET extra_charge = ROUND(COALESCE(extra_charge, 0) + ?, 2),
+				extra_charge_note = ?,
+				total_amount = ROUND(total_amount + ?, 2),
+				updated_at = ?
+			WHERE id = ? AND deleted_at IS NULL`,
+			extra, mergedNote, extra, now, billID,
+		); err != nil {
+			return nil, fmt.Errorf("update bill extra charge: %w", err)
+		}
+	}
 
 	result, err := tx.Exec(`
 		INSERT INTO payments (bill_id, amount, payment_date, payment_method, reference_no, notes, created_at)
@@ -851,7 +892,7 @@ func BatchCreateMonthlyBills(db *database.DB, month string, entries []database.B
 
 	cfg := loadUtilitySettings(tx)
 	issueDate := time.Now().Format("2006-01-02")
-	dueDate := computeDueDate(tx, month)
+	dueDate := computeDueDate(tx, issueDate)
 	created = make([]*database.Bill, 0)
 	skipped = make([]int64, 0)
 
@@ -1009,7 +1050,9 @@ func CreateBillInTx(dbtx dbTx, tenantID, propertyID int64, billingMonth, issueDa
 	rent = roundINR(rent)
 	previousBalance = roundINR(previousBalance)
 	discountAmount = roundINR(discountAmount)
-	totalAmount := roundINR(rent + u.MaintenanceCharge + u.EBAmount + u.WaterAmount + previousBalance - discountAmount)
+	extraCharge := roundINR(u.ExtraCharge)
+	extraChargeNote := strings.TrimSpace(u.ExtraChargeNote)
+	totalAmount := roundINR(rent + u.MaintenanceCharge + u.EBAmount + u.WaterAmount + extraCharge + previousBalance - discountAmount)
 	if totalAmount < 0 {
 		totalAmount = 0
 	}
@@ -1029,13 +1072,15 @@ func CreateBillInTx(dbtx dbTx, tenantID, propertyID int64, billingMonth, issueDa
 			rent, maintenance_charge,
 			eb_prev_reading, eb_curr_reading, eb_units, eb_rate, eb_amount,
 			water_mode, water_prev_reading, water_curr_reading, water_units, water_rate, water_amount,
+			extra_charge, extra_charge_note,
 			previous_balance, discount_amount, total_amount, paid_amount, status, notes, created_at, updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		billNumber, tenantID, propertyID, billingMonth, issueDate, dueDate,
 		rent, u.MaintenanceCharge,
 		u.EBPrevReading, u.EBCurrReading, u.EBUnits, u.EBRate, u.EBAmount,
 		waterMode, u.WaterPrevReading, u.WaterCurrReading, u.WaterUnits, u.WaterRate, u.WaterAmount,
+		extraCharge, extraChargeNote,
 		previousBalance, discountAmount, totalAmount, 0, status, strings.TrimSpace(notes), now, now,
 	)
 	if err != nil {
@@ -1068,6 +1113,8 @@ func CreateBillInTx(dbtx dbTx, tenantID, propertyID int64, billingMonth, issueDa
 		WaterUnits:        u.WaterUnits,
 		WaterRate:         u.WaterRate,
 		WaterAmount:       u.WaterAmount,
+		ExtraCharge:       extraCharge,
+		ExtraChargeNote:   extraChargeNote,
 		PreviousBalance:   previousBalance,
 		DiscountAmount:    discountAmount,
 		TotalAmount:       totalAmount,
@@ -1178,15 +1225,19 @@ func GetBatchBillPreview(db *database.DB, month string) ([]*database.BatchBillPr
 	return items, nil
 }
 
-func computeDueDate(dbtx dbTx, month string) string {
-	parts := strings.Split(month, "-")
-	if len(parts) != 2 {
-		return time.Now().Format("2006-01-02")
-	}
-	y, errY := strconv.Atoi(parts[0])
-	mInt, errM := strconv.Atoi(parts[1])
-	if errY != nil || errM != nil || mInt < 1 || mInt > 12 {
-		return time.Now().Format("2006-01-02")
+func computeDueDate(dbtx dbTx, dateOrMonth string) string {
+	now := time.Now()
+	y := now.Year()
+	mInt := int(now.Month())
+
+	s := strings.TrimSpace(dateOrMonth)
+	if len(s) >= 7 && s[4] == '-' {
+		parsedY, errY := strconv.Atoi(s[:4])
+		parsedM, errM := strconv.Atoi(s[5:7])
+		if errY == nil && errM == nil && parsedM >= 1 && parsedM <= 12 {
+			y = parsedY
+			mInt = parsedM
+		}
 	}
 
 	dueDay := getDueDateDay(dbtx)
@@ -1227,16 +1278,21 @@ func generateBillNumberInTx(dbtx dbTx, billingMonth string) string {
 	return fmt.Sprintf("%s%04d", prefix, lastNum+1)
 }
 
-func scanBill(rows *sql.Rows) (*database.Bill, error) {
+type billScanner interface {
+	Scan(dest ...interface{}) error
+}
+
+func scanBillFrom(sc billScanner) (*database.Bill, error) {
 	var b database.Bill
 	var waterMode, notes, updatedAt, deletedAt sql.NullString
 	var carriedTo sql.NullInt64
 	var carriedSettled int
-	err := rows.Scan(
+	err := sc.Scan(
 		&b.ID, &b.BillNumber, &b.TenantID, &b.TenantName, &b.PropertyID, &b.PropertyName,
 		&b.BillingMonth, &b.IssueDate, &b.DueDate, &b.Rent, &b.MaintenanceCharge,
 		&b.EBPrevReading, &b.EBCurrReading, &b.EBUnits, &b.EBRate, &b.EBAmount,
 		&waterMode, &b.WaterPrevReading, &b.WaterCurrReading, &b.WaterUnits, &b.WaterRate, &b.WaterAmount,
+		&b.ExtraCharge, &b.ExtraChargeNote,
 		&b.PreviousBalance, &b.DiscountAmount, &b.TotalAmount, &b.PaidAmount, &b.Status, &notes,
 		&carriedTo, &b.CarriedToBillNumber, &carriedSettled,
 		&b.CreatedAt, &updatedAt, &deletedAt,
@@ -1269,46 +1325,12 @@ func scanBill(rows *sql.Rows) (*database.Bill, error) {
 	return &b, nil
 }
 
+func scanBill(rows *sql.Rows) (*database.Bill, error) {
+	return scanBillFrom(rows)
+}
+
 func scanBillRow(row *sql.Row) (*database.Bill, error) {
-	var b database.Bill
-	var waterMode, notes, updatedAt, deletedAt sql.NullString
-	var carriedTo sql.NullInt64
-	var carriedSettled int
-	err := row.Scan(
-		&b.ID, &b.BillNumber, &b.TenantID, &b.TenantName, &b.PropertyID, &b.PropertyName,
-		&b.BillingMonth, &b.IssueDate, &b.DueDate, &b.Rent, &b.MaintenanceCharge,
-		&b.EBPrevReading, &b.EBCurrReading, &b.EBUnits, &b.EBRate, &b.EBAmount,
-		&waterMode, &b.WaterPrevReading, &b.WaterCurrReading, &b.WaterUnits, &b.WaterRate, &b.WaterAmount,
-		&b.PreviousBalance, &b.DiscountAmount, &b.TotalAmount, &b.PaidAmount, &b.Status, &notes,
-		&carriedTo, &b.CarriedToBillNumber, &carriedSettled,
-		&b.CreatedAt, &updatedAt, &deletedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-	b.WaterMode = waterMode.String
-	if b.WaterMode == "" {
-		b.WaterMode = "fixed"
-	}
-	b.Notes = notes.String
-	b.UpdatedAt = updatedAt.String
-	if carriedTo.Valid {
-		v := carriedTo.Int64
-		b.CarriedToBillID = &v
-	}
-	if deletedAt.Valid {
-		b.DeletedAt = &deletedAt.String
-	}
-	if b.CarriedToBillID != nil {
-		if carriedSettled == 1 || roundINR(b.PaidAmount) >= roundINR(b.TotalAmount) {
-			b.Status = "PAID"
-		} else {
-			b.Status = "CARRIED"
-		}
-	} else {
-		b.Status = determineStatus(b.TotalAmount, b.PaidAmount, b.DueDate, b.Status)
-	}
-	return &b, nil
+	return scanBillFrom(row)
 }
 
 func scanPayment(rows *sql.Rows) (*database.Payment, error) {

@@ -51,6 +51,8 @@ type ReceiptData struct {
 	WaterUnits          float64
 	WaterRate           float64
 	WaterAmount         float64
+	ExtraCharge         float64
+	ExtraChargeNote     string
 	PreviousBalance     float64
 	DiscountAmount      float64
 	TotalAmount         float64
@@ -164,6 +166,13 @@ func BuildReceipt(data ReceiptData, paperWidth int) []byte {
 		} else {
 			b = appendLine(b, fmtRightLeft("Water (Fixed)", FormatINRPlain(data.WaterAmount), charsPerLine))
 		}
+	}
+	if data.ExtraCharge > 0 {
+		label := strings.TrimSpace(data.ExtraChargeNote)
+		if label == "" {
+			label = "Late Fee / Extra"
+		}
+		b = appendLine(b, fmtRightLeft(label, FormatINRPlain(data.ExtraCharge), charsPerLine))
 	}
 	if data.PreviousBalance != 0 {
 		b = appendLine(b, fmtRightLeft("Arrears", FormatINRPlain(data.PreviousBalance), charsPerLine))

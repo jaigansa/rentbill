@@ -103,6 +103,7 @@ var API = window.API = (() => {
   const printBill = (id) => fetchWithAuth(`/api/bills/${id}/print`, { method: 'POST' });
 
   // ── Payments ──
+  const getPayments = () => fetchWithAuth('/api/payments');
   const updatePayment = (id, data) => fetchWithAuth(`/api/payments/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   const deletePayment = (id) => fetchWithAuth(`/api/payments/${id}`, { method: 'DELETE' });
 
@@ -147,7 +148,7 @@ var API = window.API = (() => {
     getTenants, createTenant, getTenant, updateTenant, deleteTenant, getTenantLedger,
     getBills, createBill, getBill, updateBill, deleteBill, sendBill,
     getBatchPreview, batchCreateBills, getBillPayments, recordPayment, printBill,
-    updatePayment, deletePayment,
+    getPayments, updatePayment, deletePayment,
     getExpenses, createExpense, updateExpense, deleteExpense,
     getCreditNotes, createCreditNote, updateCreditNote, deleteCreditNote,
     getDashboard, getReportSummary, getReportAging,

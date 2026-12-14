@@ -3,8 +3,28 @@
 var AppTenants = window.AppTenants = (() => {
   let properties = [];
   let tenants = [];
+  let propertiesCollapsed = localStorage.getItem('rb_properties_collapsed') === 'true';
+
+  function applyPropertiesCollapse() {
+    const wrap = document.getElementById('properties-table-wrap');
+    const btn = document.getElementById('properties-collapse-btn');
+    const label = document.getElementById('properties-collapse-label');
+    if (wrap) wrap.classList.toggle('collapsed', propertiesCollapsed);
+    if (btn) {
+      btn.classList.toggle('collapsed', propertiesCollapsed);
+      btn.setAttribute('aria-expanded', propertiesCollapsed ? 'false' : 'true');
+    }
+    if (label) label.textContent = propertiesCollapsed ? 'Expand' : 'Collapse';
+  }
+
+  function togglePropertiesCollapse() {
+    propertiesCollapsed = !propertiesCollapsed;
+    localStorage.setItem('rb_properties_collapsed', String(propertiesCollapsed));
+    applyPropertiesCollapse();
+  }
 
   async function init() {
+    applyPropertiesCollapse();
     await Promise.all([loadProperties(), loadTenants()]);
     renderProperties();
   }
@@ -20,6 +40,10 @@ var AppTenants = window.AppTenants = (() => {
   }
 
   function renderProperties() {
+    const countEl = document.getElementById('properties-count');
+    if (countEl) countEl.textContent = properties.length ? `(${properties.length})` : '';
+    applyPropertiesCollapse();
+
     const tbody = document.getElementById('properties-table-body');
     if (!tbody) return;
     tbody.innerHTML = '';
@@ -118,6 +142,7 @@ var AppTenants = window.AppTenants = (() => {
       }
       App.closeModal('modal-property');
       await init();
+      if (window.AppDashboard) AppDashboard.loadStats();
     } catch (err) {
       App.showToast(err.message, 'error');
     }
@@ -129,6 +154,7 @@ var AppTenants = window.AppTenants = (() => {
       await API.deleteProperty(id);
       App.showToast('Property deleted', 'success');
       await init();
+      if (window.AppDashboard) AppDashboard.loadStats();
     } catch (err) {
       App.showToast(err.message, 'error');
     }
@@ -379,6 +405,7 @@ var AppTenants = window.AppTenants = (() => {
 
   return {
     init,
+    togglePropertiesCollapse,
     loadProperties,
     openPropertyModal,
     saveProperty,

@@ -31,36 +31,6 @@
     </div>
   </div>
 
-  <!-- Kiosk Home Overlay -->
-  <div class="kiosk-home" id="kiosk-home">
-    <div class="kiosk-header">
-      <div class="kiosk-title">RentBill</div>
-      <div class="kiosk-subtitle">Monthly Rent Collection — Point of Sale</div>
-    </div>
-    <div class="kiosk-grid">
-      <div class="kiosk-card" onclick="App.openKioskSection('bills')">
-        <div class="kiosk-icon"><span data-lucide="receipt"></span></div>
-        <div>Collect Rent</div>
-      </div>
-      <div class="kiosk-card" onclick="App.printLastBill()">
-        <div class="kiosk-icon"><span data-lucide="printer"></span></div>
-        <div>Print Receipt</div>
-      </div>
-      <div class="kiosk-card" onclick="App.openKioskSection('tenants')">
-        <div class="kiosk-icon"><span data-lucide="users"></span></div>
-        <div>View Tenants</div>
-      </div>
-      <div class="kiosk-card" onclick="App.openKioskSection('reports')">
-        <div class="kiosk-icon"><span data-lucide="bar-chart-2"></span></div>
-        <div>Daily Report</div>
-      </div>
-      <div class="kiosk-card" onclick="App.exitKioskAdmin()">
-        <div class="kiosk-icon"><span data-lucide="settings"></span></div>
-        <div>Admin / Settings</div>
-      </div>
-    </div>
-  </div>
-
   <div class="app">
     <div class="nav-backdrop" id="nav-backdrop" onclick="App.closeMobileNav()"></div>
 
@@ -108,114 +78,115 @@
 
     <!-- Top Bar -->
     <div class="topbar">
-      <div class="nav-toggle" id="topbar-toggle" onclick="App.toggleNav()">
-        <span data-lucide="menu"></span>
+      <div class="topbar-left">
+        <button type="button" class="nav-toggle" id="topbar-toggle" title="Toggle navigation" aria-label="Toggle navigation" onclick="App.toggleNav()">
+          <span data-lucide="menu"></span>
+        </button>
         <span class="topbar-title" id="topbar-title">Dashboard</span>
       </div>
       <div class="topbar-actions">
         <button class="btn-icon" id="btn-lock-app" title="Lock App" style="display:none;" onclick="App.Auth.logout()">
           <span data-lucide="lock"></span>
         </button>
-        <button class="btn-icon" title="Export Backup" onclick="AppReports.exportBackup()">
-          <span data-lucide="download"></span>
-        </button>
-        <button class="btn-icon primary" title="LAN Share Info" onclick="App.openLANShare()">
-          <span data-lucide="share-2"></span>
-        </button>
       </div>
     </div>
 
     <!-- Main Content -->
     <main>
-      <div class="kiosk-return-bar" id="kiosk-return-bar">
-        <button class="btn btn-sm btn-outline" style="color:#fff;border-color:rgba(255,255,255,0.4);" onclick="App.showKioskHome()">
-          ← Kiosk Home
-        </button>
-        <span style="font-size:0.88rem;opacity:0.85;">Returns to Kiosk Home after 30s of inactivity</span>
-      </div>
-
       <!-- Dashboard View -->
       <section id="dashboard-view" class="tab-view active">
         <div class="page-header">
           <div>
             <h1 class="dashboard-title">Dashboard</h1>
-            <p class="dashboard-subtitle">Monthly rent collection overview — all amounts in ₹</p>
+            <p class="dashboard-subtitle">Billing, payments received, balance &amp; tenant overview</p>
           </div>
-          <div class="toolbar">
-            <button class="btn btn-outline" onclick="AppTenants.openPropertyModal()">+ Add Property</button>
-            <button class="btn btn-primary" onclick="App.switchTab('bills')">Generate Bills</button>
+          <div class="toolbar dash-toolbar">
+            <div class="dash-dropdown" id="dash-month-dropdown">
+              <select id="dash-month-filter" class="dash-native-select" aria-hidden="true" tabindex="-1" onchange="AppDashboard.onMonthChange(this.value)">
+                <option value="ALL">All Months</option>
+              </select>
+              <button type="button" class="dash-dropdown-trigger" id="dash-month-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="AppDashboard.toggleDropdown('month', event)">
+                <span class="dash-dropdown-icon" data-lucide="calendar"></span>
+                <span class="dash-dropdown-label">Month</span>
+                <span class="dash-dropdown-val" id="dash-month-label">All Months</span>
+                <span class="dash-dropdown-caret" data-lucide="chevron-down"></span>
+              </button>
+              <div class="dash-dropdown-menu" id="dash-month-menu" role="listbox" aria-label="Filter by month"></div>
+            </div>
+
+            <div class="dash-dropdown dash-dropdown-right" id="dash-tenant-dropdown">
+              <select id="dash-tenant-filter" class="dash-native-select" aria-hidden="true" tabindex="-1" onchange="AppDashboard.onTenantChange(this.value)">
+                <option value="ALL">All Tenants</option>
+              </select>
+              <button type="button" class="dash-dropdown-trigger" id="dash-tenant-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="AppDashboard.toggleDropdown('tenant', event)">
+                <span class="dash-dropdown-icon" data-lucide="users"></span>
+                <span class="dash-dropdown-label">Tenant</span>
+                <span class="dash-dropdown-val" id="dash-tenant-label">All Tenants</span>
+                <span class="dash-dropdown-caret" data-lucide="chevron-down"></span>
+              </button>
+              <div class="dash-dropdown-menu" id="dash-tenant-menu" role="listbox" aria-label="Filter by tenant">
+                <div class="dash-dropdown-search-wrap" id="dash-tenant-search-wrap" style="display:none;">
+                  <input type="text" id="dash-tenant-search" class="dash-dropdown-search" placeholder="Search tenant..." autocomplete="off" oninput="AppDashboard.filterTenantMenu(this.value)" onclick="event.stopPropagation()">
+                </div>
+                <div class="dash-dropdown-list" id="dash-tenant-list"></div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div id="dash-unbilled-banner" class="alert-banner" style="display:none;">
-          <span id="dash-unbilled-text"></span>
-          <button class="btn btn-sm btn-primary" onclick="App.switchTab('bills');AppBills.loadPreview();">Preview &amp; Bill Now</button>
-        </div>
-
-        <div class="stats-grid">
+        <!-- 4 Scoped Financial & Business Summary Cards -->
+        <div class="stats-grid dash-stats-4">
           <div class="stat-card">
-            <div class="stat-label">Collected This Month</div>
-            <div class="stat-value primary" id="stat-collected-month">₹0.00</div>
-            <div class="stat-sub" id="stat-collected-all">All-time: ₹0.00</div>
+            <div class="stat-label">Generated / Billed</div>
+            <div class="stat-value primary amount-inr" id="stat-billed-amt">₹0.00</div>
+            <div class="stat-sub" id="stat-billed-sub">0 bills</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Outstanding (incl. Arrears)</div>
-            <div class="stat-value warning" id="stat-outstanding">₹0.00</div>
-            <div class="stat-sub" id="stat-unbilled-sub">Unbilled this month: 0</div>
+            <div class="stat-label">Payments Received</div>
+            <div class="stat-value success amount-inr" id="stat-received-amt">₹0.00</div>
+            <div class="dash-progress-track">
+              <div class="dash-progress-fill good" id="stat-received-bar" style="width:0%"></div>
+            </div>
+            <div class="stat-sub" id="stat-received-sub">0 payments</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Expenses This Month</div>
-            <div class="stat-value danger" id="stat-expenses-month">₹0.00</div>
-            <div class="stat-sub" id="stat-expenses-all">All-time: ₹0.00</div>
+            <div class="stat-label">Pending Balance</div>
+            <div class="stat-value warning amount-inr" id="stat-pending-amt">₹0.00</div>
+            <div class="stat-sub" id="stat-pending-sub">All clear</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Net Income (All-Time)</div>
-            <div class="stat-value success" id="stat-net">₹0.00</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Overdue Bills</div>
-            <div class="stat-value danger" id="stat-overdue">0</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Deposits Held</div>
-            <div class="stat-value" id="stat-deposits">₹0.00</div>
+            <div class="stat-label" id="stat-fourth-label">Active Tenants</div>
+            <div class="stat-value" id="stat-fourth-val">0</div>
+            <div class="stat-sub" id="stat-fourth-sub">0 properties</div>
           </div>
         </div>
 
-        <div class="quick-actions">
-          <button class="action-btn" onclick="App.switchTab('bills')">
-            <div class="action-icon"><span data-lucide="receipt"></span></div>
-            <div class="action-title">Generate Bills</div>
-            <div class="action-desc">Monthly batch roll for all tenants</div>
-          </button>
-          <button class="action-btn" onclick="AppTenants.openTenantModal()">
-            <div class="action-icon"><span data-lucide="user-plus"></span></div>
-            <div class="action-title">Add Tenant</div>
-            <div class="action-desc">Register a new tenant</div>
-          </button>
-          <button class="action-btn" onclick="AppBills.openCollectionModal()">
-            <div class="action-icon"><span data-lucide="credit-card"></span></div>
-            <div class="action-title">Record Collection</div>
-            <div class="action-desc">Enter payment against a bill</div>
-          </button>
-          <button class="action-btn" onclick="AppExpenses.openExpenseModal()">
-            <div class="action-icon"><span data-lucide="indian-rupee"></span></div>
-            <div class="action-title">Add Expense</div>
-            <div class="action-desc">Record property expense</div>
-          </button>
+        <!-- Scoped Utilities & Adjustments -->
+        <div class="section-title dash-breakdown-head">
+          <span>Utilities &amp; Adjustments</span>
+          <span class="dash-breakdown-meta" id="dash-breakdown-meta">Rent ₹0.00</span>
         </div>
-
-        <div class="section-title">
-          <span>Pending &amp; Overdue Bills</span>
-          <button class="btn btn-sm btn-outline" onclick="App.switchTab('bills')">View All Bills</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Bill #</th><th>Tenant</th><th>Month</th><th>Due Date</th><th>Balance (₹)</th><th>Status</th><th>Action</th></tr>
-            </thead>
-            <tbody id="dash-pending-body"></tbody>
-          </table>
+        <div class="stats-grid dash-stats-4">
+          <div class="stat-card">
+            <div class="stat-label">Electricity (EB)</div>
+            <div class="stat-value" id="stat-bd-eb-units">0 units</div>
+            <div class="stat-sub" id="stat-bd-eb-sub">Amount ₹0.00</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Water Charges</div>
+            <div class="stat-value amount-inr" id="stat-bd-water-amt">₹0.00</div>
+            <div class="stat-sub" id="stat-bd-water-sub">No water charges</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Maintenance</div>
+            <div class="stat-value amount-inr" id="stat-bd-maint-amt">₹0.00</div>
+            <div class="stat-sub" id="stat-bd-maint-sub">No maintenance charges</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Discounts</div>
+            <div class="stat-value amount-inr" id="stat-bd-disc-amt">₹0.00</div>
+            <div class="stat-sub" id="stat-bd-disc-sub">No discounts</div>
+          </div>
         </div>
       </section>
 
@@ -232,8 +203,17 @@
           </div>
         </div>
 
-        <div class="section-title"><span>Properties</span></div>
-        <div class="table-wrap" style="margin-bottom:1.5rem;">
+        <div class="section-title">
+          <span class="section-title-group">
+            <span>Properties</span>
+            <span class="section-count" id="properties-count"></span>
+          </span>
+          <button type="button" class="btn btn-sm btn-outline section-collapse-btn" id="properties-collapse-btn" aria-expanded="true" aria-controls="properties-table-wrap" onclick="AppTenants.togglePropertiesCollapse()">
+            <span class="collapse-caret" data-lucide="chevron-up"></span>
+            <span id="properties-collapse-label">Collapse</span>
+          </button>
+        </div>
+        <div class="table-wrap" id="properties-table-wrap" style="margin-bottom:1.5rem;">
           <table>
             <thead>
               <tr>
@@ -275,40 +255,48 @@
             <h1 class="dashboard-title">Bills</h1>
             <p class="dashboard-subtitle">Monthly rent bills — batch roll, carry arrears, share, collect</p>
           </div>
-          <div class="toolbar">
-            <input type="month" id="batch-month" class="form-input" style="width:160px;">
-            <button class="btn btn-outline" onclick="AppBills.loadPreview()">Preview Batch</button>
-            <button class="btn btn-success" onclick="AppBills.createBatchAll()">Generate All Ready</button>
-            <button class="btn btn-primary" onclick="AppBills.openNewBillModal()">+ New Bill</button>
+          <div class="toolbar batch-toolbar">
+            <div class="batch-bar-group">
+              <input type="month" id="batch-month" class="form-input batch-month-input" onchange="AppBills.onBatchMonthChange()" title="Billing month for batch generation">
+              <button type="button" class="btn btn-success" id="btn-batch-bills" onclick="AppBills.loadPreview()">Batch Bills</button>
+            </div>
+            <button type="button" class="btn btn-primary" onclick="AppBills.openNewBillModal()">+ New Bill</button>
           </div>
         </div>
 
-        <div id="batch-preview-wrap" style="margin-bottom:1.25rem;display:none;">
-          <div class="section-title">
-            <span id="preview-title">Batch Preview</span>
+        <div id="batch-preview-wrap" class="card batch-preview-card" style="display:none;">
+          <div class="batch-preview-head">
+            <div>
+              <div class="batch-preview-title" id="preview-title">Batch Bills</div>
+              <div class="batch-preview-meta" id="preview-summary">Checking tenants...</div>
+            </div>
             <div class="toolbar">
-              <button class="btn btn-sm btn-success" onclick="AppBills.createBatchSelected()">Generate Selected</button>
-              <button class="btn btn-sm btn-outline" onclick="document.getElementById('batch-preview-wrap').style.display='none'">Close Preview</button>
+              <label class="checkbox-label batch-select-all">
+                <input type="checkbox" id="preview-select-all" checked onchange="AppBills.toggleAllPreview(this.checked)"> Select All
+              </label>
+              <button type="button" class="btn btn-sm btn-success" id="btn-batch-generate-selected" onclick="AppBills.createBatchSelected()">Generate Selected</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="AppBills.closePreview()">Close</button>
             </div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th><input type="checkbox" id="preview-select-all" checked onchange="AppBills.toggleAllPreview(this.checked)"></th>
-                  <th>Tenant</th><th>Rent (₹)</th><th>Maint (₹)</th><th>EB Meter (Prev / Curr / Rate)</th><th>Water (Fixed / Unit)</th><th>Arrears (₹)</th><th>Discount (₹)</th><th>Total Due (₹)</th><th>Status</th>
-                </tr>
-              </thead>
-              <tbody id="preview-table-body"></tbody>
-            </table>
+          <div id="preview-ready-list" class="batch-ready-list"></div>
+          <div id="preview-billed-wrap" class="batch-billed-wrap" style="display:none;">
+            <div class="batch-billed-label" id="preview-billed-label">Already Billed</div>
+            <div id="preview-billed-chips" class="batch-billed-chips"></div>
           </div>
         </div>
 
-        <div class="toolbar" style="margin-bottom:0.85rem;">
-          <input type="text" id="bill-search" class="form-input" placeholder="Search bill # or tenant..." style="width:210px;" autocomplete="off" oninput="AppBills.renderBills()">
-          <input type="month" id="bill-month-filter" class="form-input" style="width:160px;" autocomplete="off" onchange="AppBills.loadBills()" title="Filter by month">
-          <button class="btn btn-sm btn-outline" onclick="document.getElementById('bill-month-filter').value='';AppBills.loadBills();">All Months</button>
-          <select id="bill-status-filter" class="form-input" style="width:150px;" autocomplete="off" onchange="AppBills.renderBills()">
+        <div class="bills-filter-bar">
+          <div class="bills-search-wrap">
+            <span class="bills-search-icon" data-lucide="search"></span>
+            <input type="text" id="bill-search" class="form-input bills-search-input" placeholder="Search bill # or tenant..." autocomplete="off" oninput="AppBills.renderBills()">
+          </div>
+
+          <div class="bills-month-group" id="bill-month-group">
+            <button type="button" id="btn-bill-all-months" class="bills-all-months-btn active" onclick="AppBills.clearMonthFilter()">All Months</button>
+            <input type="month" id="bill-month-filter" class="bills-month-input is-empty" autocomplete="off" onchange="AppBills.loadBills()" title="Filter by billing month" aria-label="Filter by billing month">
+          </div>
+
+          <select id="bill-status-filter" class="form-input bills-status-select" autocomplete="off" onchange="AppBills.renderBills()" aria-label="Filter by status">
             <option value="">All Statuses</option>
             <option value="UNPAID">Unpaid Only</option>
             <option value="OVERDUE">Overdue</option>
@@ -318,6 +306,8 @@
             <option value="CARRIED">Carried</option>
             <option value="PAID">Paid</option>
           </select>
+
+          <span class="bills-filter-count" id="bills-filter-count"></span>
         </div>
 
         <div class="table-wrap">
@@ -548,7 +538,7 @@
               <span>PIN Security</span>
               <span class="status-badge" id="set-pin-badge">Disabled</span>
             </div>
-            <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:1rem;">Protect RentBill with a 4-digit PIN (required for kiosk exit and remote LAN access).</p>
+            <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:1rem;">Protect RentBill with a 4-digit PIN (required for app lock and remote LAN access).</p>
             <div class="form-row">
               <div class="form-group" id="set-cur-pin-group" style="display:none;">
                 <label class="form-label">Current PIN</label>
@@ -836,6 +826,10 @@
             <input type="number" id="nb-prev" class="form-input" step="0.01" value="0" oninput="AppBills.recalcNewBillTotals()">
           </div>
           <div class="form-group">
+            <label class="form-label">Extra / Late Fee (₹)</label>
+            <input type="number" id="nb-extra" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
+          </div>
+          <div class="form-group">
             <label class="form-label">Discount (₹)</label>
             <input type="number" id="nb-disc" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
           </div>
@@ -845,6 +839,10 @@
           </div>
         </div>
         <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Extra Fee Reason (Optional)</label>
+            <input type="text" id="nb-extra-note" class="form-input" placeholder="e.g. Late fee">
+          </div>
           <div class="form-group">
             <label class="form-label">Notes</label>
             <input type="text" id="nb-notes" class="form-input" placeholder="Optional">
@@ -913,6 +911,17 @@
           <label class="form-label">Select Bill</label>
           <select id="coll-bill-select" class="form-input" onchange="AppCollections.onBillSelect()"></select>
         </div>
+        <div class="form-row" id="coll-extra-wrap">
+          <div class="form-group">
+            <label class="form-label">Extra / Late Fee (₹) <span style="font-weight:400;color:var(--text-muted);">(optional)</span></label>
+            <input type="number" id="coll-extra" class="form-input" step="0.01" min="0" value="0" oninput="AppCollections.onExtraChange()">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Extra Fee Reason</label>
+            <input type="text" id="coll-extra-note" class="form-input" placeholder="e.g. Late fee (optional)">
+          </div>
+        </div>
+        <div id="coll-extra-hint" style="font-size:0.78rem;color:var(--text-muted);margin:-0.35rem 0 0.75rem;"></div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Amount (₹)</label>
@@ -1069,20 +1078,6 @@
       <div class="modal-footer">
         <button class="btn btn-outline" onclick="App.closeModal('modal-restore')">Cancel</button>
         <button class="btn btn-danger" onclick="AppReports.doRestore()">Restore</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- LAN Share Modal -->
-  <div class="modal-overlay" id="modal-lan-share">
-    <div class="modal modal-sm">
-      <div class="modal-header">
-        <div class="modal-title">Share on Local Network</div>
-        <button class="modal-close" onclick="App.closeModal('modal-lan-share')"><span data-lucide="x"></span></button>
-      </div>
-      <div class="modal-body" id="lan-share-body"></div>
-      <div class="modal-footer">
-        <button class="btn btn-primary" onclick="App.closeModal('modal-lan-share')">Done</button>
       </div>
     </div>
   </div>

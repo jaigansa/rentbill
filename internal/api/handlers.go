@@ -702,6 +702,8 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 			WaterUnits        flexFloat `json:"water_units"`
 			WaterRate         flexFloat `json:"water_rate"`
 			WaterAmount       flexFloat `json:"water_amount"`
+			ExtraCharge       flexFloat `json:"extra_charge"`
+			ExtraChargeNote   *string   `json:"extra_charge_note"`
 			PreviousBalance   flexFloat `json:"previous_balance"`
 			DiscountAmount    flexFloat `json:"discount_amount"`
 			DueDate           string    `json:"due_date"`
@@ -745,6 +747,8 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 			WaterUnits:        existing.WaterUnits,
 			WaterRate:         existing.WaterRate,
 			WaterAmount:       existing.WaterAmount,
+			ExtraCharge:       existing.ExtraCharge,
+			ExtraChargeNote:   existing.ExtraChargeNote,
 		}
 		if req.MaintenanceCharge.set {
 			util.MaintenanceCharge = req.MaintenanceCharge.val
@@ -781,6 +785,12 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.WaterAmount.set {
 			util.WaterAmount = req.WaterAmount.val
+		}
+		if req.ExtraCharge.set {
+			util.ExtraCharge = req.ExtraCharge.val
+		}
+		if req.ExtraChargeNote != nil {
+			util.ExtraChargeNote = *req.ExtraChargeNote
 		}
 		bill, err := queries.UpdateBill(s.GetDB(), id, rent, prev, disc, dueDate, req.Notes, util)
 		if err != nil {
@@ -879,17 +889,19 @@ func (s *Server) handleBillPayments(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			Amount        float64 `json:"amount"`
-			PaymentDate   string  `json:"payment_date"`
-			PaymentMethod string  `json:"payment_method"`
-			ReferenceNo   string  `json:"reference_no"`
-			Notes         string  `json:"notes"`
+			Amount          float64 `json:"amount"`
+			PaymentDate     string  `json:"payment_date"`
+			PaymentMethod   string  `json:"payment_method"`
+			ReferenceNo     string  `json:"reference_no"`
+			Notes           string  `json:"notes"`
+			ExtraCharge     float64 `json:"extra_charge"`
+			ExtraChargeNote string  `json:"extra_charge_note"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
 			return
 		}
-		payment, err := queries.RecordPayment(s.GetDB(), id, req.Amount, req.PaymentDate, req.PaymentMethod, req.ReferenceNo, req.Notes)
+		payment, err := queries.RecordPaymentWithExtra(s.GetDB(), id, req.Amount, req.PaymentDate, req.PaymentMethod, req.ReferenceNo, req.Notes, req.ExtraCharge, req.ExtraChargeNote)
 		if err != nil {
 			sendDBError(w, err)
 			return
@@ -991,6 +1003,8 @@ func (s *Server) handleBillPrint(w http.ResponseWriter, r *http.Request) {
 		WaterUnits:          bill.WaterUnits,
 		WaterRate:           bill.WaterRate,
 		WaterAmount:         bill.WaterAmount,
+		ExtraCharge:         bill.ExtraCharge,
+		ExtraChargeNote:     bill.ExtraChargeNote,
 		PreviousBalance:     bill.PreviousBalance,
 		DiscountAmount:      bill.DiscountAmount,
 		TotalAmount:         bill.TotalAmount,
@@ -1052,18 +1066,20 @@ func (s *Server) handlePayments(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			BillID        int64   `json:"bill_id"`
-			Amount        float64 `json:"amount"`
-			PaymentDate   string  `json:"payment_date"`
-			PaymentMethod string  `json:"payment_method"`
-			ReferenceNo   string  `json:"reference_no"`
-			Notes         string  `json:"notes"`
+			BillID          int64   `json:"bill_id"`
+			Amount          float64 `json:"amount"`
+			PaymentDate     string  `json:"payment_date"`
+			PaymentMethod   string  `json:"payment_method"`
+			ReferenceNo     string  `json:"reference_no"`
+			Notes           string  `json:"notes"`
+			ExtraCharge     float64 `json:"extra_charge"`
+			ExtraChargeNote string  `json:"extra_charge_note"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
 			return
 		}
-		payment, err := queries.RecordPayment(s.GetDB(), req.BillID, req.Amount, req.PaymentDate, req.PaymentMethod, req.ReferenceNo, req.Notes)
+		payment, err := queries.RecordPaymentWithExtra(s.GetDB(), req.BillID, req.Amount, req.PaymentDate, req.PaymentMethod, req.ReferenceNo, req.Notes, req.ExtraCharge, req.ExtraChargeNote)
 		if err != nil {
 			sendDBError(w, err)
 			return

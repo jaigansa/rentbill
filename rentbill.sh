@@ -201,7 +201,26 @@ cmd_run() {
 }
 
 cmd_server() {
-  if [[ ! -x "${REPO_DIR}/${BINARY_NAME}" ]]; then
+  local rebuild=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --build|-b)
+        rebuild=1
+        ;;
+      --help|-h)
+        cmd_help
+        exit 0
+        ;;
+      *)
+        echo "ERROR: Unknown server option '$1'." >&2
+        echo "Usage: $0 server [--build]" >&2
+        exit 1
+        ;;
+    esac
+    shift
+  done
+
+  if [[ "${rebuild}" -eq 1 || ! -x "${REPO_DIR}/${BINARY_NAME}" ]]; then
     cmd_build
   fi
   echo "Starting ${BINARY_NAME} in headless server mode on ${HOST}:${PORT}..."
@@ -249,7 +268,7 @@ cmd_kiosk() {
     args+=(-share)
   fi
 
-  echo "Starting ${BINARY_NAME} in kiosk mode on ${bind_host}:${PORT}..."
+  echo "Starting ${BINARY_NAME} in full-screen kiosk browser on ${bind_host}:${PORT}..."
   "${REPO_DIR}/${BINARY_NAME}" "${args[@]}"
 }
 
@@ -406,7 +425,7 @@ EOF
 Version=1.0
 Type=Application
 Name=RentBill Kiosk
-Comment=RentBill Point of Sale Kiosk
+Comment=RentBill Full-Screen Browser
 Exec=${exec_cmd}
 Icon=${BINARY_NAME}
 Terminal=false
@@ -880,9 +899,9 @@ Commands:
   tui                        Open the interactive terminal UI (default on TTY)
   build                      Build the rentbill static binary
   run                        Run in GUI mode (Chromium app window)
-  server                     Run in headless server mode
+  server [--build]           Run in headless server mode (optionally rebuild first)
   share                      Run with LAN sharing (0.0.0.0)
-  kiosk [--share]            Run in full-screen Chromium kiosk mode
+  kiosk [--share]            Run in full-screen Chromium browser (--kiosk)
   db-path [<path>|--reset]   Show or update the database file path
   status [--user|--global]   Show installation and service status
   logs [--user|--global]     Follow service or file logs
@@ -895,7 +914,7 @@ Install options:
   --global, -g               Global system-wide install (/usr/local/bin, /etc/systemd/system, requires sudo)
   --share                    Enable LAN sharing (0.0.0.0) in the installed service
   --local                    Bind localhost (127.0.0.1) in the installed service
-  --kiosk                    Configure desktop launcher & XDG autostart in kiosk mode
+  --kiosk                    Configure desktop launcher & XDG autostart in full-screen browser
   --db-path <path>           Set database file path during install
   --no-service               Install binary and desktop entry without configuring systemd
   --build                    Rebuild the binary before installing
@@ -918,9 +937,9 @@ Environment variables:
 Examples:
   $0 build
   $0 run
-  $0 kiosk                        # Launch full-screen kiosk mode
+  $0 kiosk                        # Launch full-screen Chromium browser
   $0 install --user               # Single-user install (no sudo)
-  $0 install --user --kiosk       # Single-user install with kiosk autostart
+  $0 install --user --kiosk       # Single-user install with full-screen autostart
   $0 install --user --db-path ~/Dropbox/rentbill.db
   sudo $0 install --global        # Global system-wide install
   $0 db-path                      # Show current DB path
@@ -1149,7 +1168,7 @@ tui_wizard_install() {
 
   local kiosk_flag=""
   local kiosk_label="No"
-  if tui_confirm "  Enable Kiosk mode (full-screen autostart on login)?" "n"; then
+  if tui_confirm "  Enable full-screen kiosk browser autostart on login?" "n"; then
     kiosk_flag="--kiosk"
     kiosk_label="Yes"
   fi
@@ -1330,8 +1349,9 @@ cmd_tui() {
 
   while true; do
     tui_select "Main Menu" \
+      "Build & Start Headless Server" \
       "Launch App (GUI window)" \
-      "Launch Kiosk Mode (full-screen POS)" \
+      "Launch Full-Screen Browser (Chromium --kiosk)" \
       "Start Headless Server (local)" \
       "Start LAN Sharing Server (0.0.0.0)" \
       "Install / Update RentBill" \
@@ -1343,36 +1363,37 @@ cmd_tui() {
       "Exit"
 
     case "${TUI_CHOICE}" in
-      0) tui_run_foreground cmd_run ;;
-      1)
+      0) tui_run_foreground cmd_server --build ;;
+      1) tui_run_foreground cmd_run ;;
+      2)
         tui_clear
         tui_draw_header
         echo ""
-        if tui_confirm "  Enable LAN sharing (-share) in kiosk mode?" "n"; then
+        if tui_confirm "  Enable LAN sharing (-share) in full-screen browser?" "n"; then
           tui_run_foreground cmd_kiosk --share
         else
           tui_run_foreground cmd_kiosk
         fi
         ;;
-      2) tui_run_foreground cmd_server ;;
-      3) tui_run_foreground cmd_share ;;
-      4) tui_wizard_install ;;
-      5) tui_wizard_db_path ;;
-      6)
+      3) tui_run_foreground cmd_server ;;
+      4) tui_run_foreground cmd_share ;;
+      5) tui_wizard_install ;;
+      6) tui_wizard_db_path ;;
+      7)
         tui_clear
         tui_draw_header
         echo ""
         cmd_status || true
         tui_pause
         ;;
-      7) tui_wizard_logs ;;
-      8)
+      8) tui_wizard_logs ;;
+      9)
         tui_clear
         cmd_build || true
         tui_pause
         ;;
-      9) tui_wizard_uninstall ;;
-      10|255)
+      10) tui_wizard_uninstall ;;
+      11|255)
         tui_clear
         exit 0
         ;;
@@ -1397,7 +1418,7 @@ case "${CMD}" in
   tui|menu)  cmd_tui ;;
   build)     cmd_build ;;
   run)       cmd_run ;;
-  server)    cmd_server ;;
+  server)    cmd_server "$@" ;;
   share)     cmd_share ;;
   kiosk)     cmd_kiosk "$@" ;;
   db-path)   cmd_db_path "$@" ;;

@@ -346,12 +346,26 @@ func TestSettingsPersistAcrossRestartAndDueDate(t *testing.T) {
 
 	prop, _ := queries.CreateProperty(db2, "Prop", "Addr", 4000.0)
 	ten, _ := queries.CreateTenant(db2, "Ten", "111", "", prop.ID, 4000.0, "", 0, 0, true)
-	created, _, err := queries.BatchCreateMonthlyBills(db2, "2027-02", []database.BatchBillEntry{{TenantID: ten.ID}})
+	created, _, err := queries.BatchCreateMonthlyBills(db2, "2026-11", []database.BatchBillEntry{{TenantID: ten.ID}})
 	if err != nil {
 		t.Fatalf("batch: %v", err)
 	}
-	if created[0].DueDate != "2027-02-15" {
-		t.Errorf("expected due date 2027-02-15, got %s", created[0].DueDate)
+	now := time.Now()
+	expectedDue := time.Date(now.Year(), now.Month(), 15, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
+	if created[0].DueDate != expectedDue {
+		t.Errorf("expected current-month due date %s, got %s", expectedDue, created[0].DueDate)
+	}
+
+	// Verify day clamping (e.g., day 31 in February) when issue_date falls in Feb
+	if err := queries.SetSetting(db2, "due_date_day", "31"); err != nil {
+		t.Fatalf("set due_date_day=31: %v", err)
+	}
+	febBill, err := queries.CreateBill(db2, ten.ID, prop.ID, "2027-01", "2027-02-01", "", 4000.0, 0, 0, "")
+	if err != nil {
+		t.Fatalf("create feb bill: %v", err)
+	}
+	if febBill.DueDate != "2027-02-28" {
+		t.Errorf("expected clamped feb due date 2027-02-28, got %s", febBill.DueDate)
 	}
 }
 
@@ -690,5 +704,109 @@ func TestLegacySchemaMigration(t *testing.T) {
 	ok, _ := queries.VerifyPIN(db, "1234")
 	if !ok {
 		t.Fatal("expected legacy PIN 1234 to verify")
+	}
+}
+
+func TestExtraChargeOptionalBatchEditAndCollect(t *testing.T) {
+	db := setupTestDB(t)
+	prop, err := queries.CreateProperty(db, "Maple Court", "", 5000)
+	if err != nil {
+		t.Fatalf("create prop: %v", err)
+	}
+	ten, err := queries.CreateTenant(db, "Arun", "9999999999", "", prop.ID, 5000, "2026-10-01", 0, 0, true)
+	if err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+
+	// Optional extra charge on batch creation (0 for Nov, 250 late fee for Dec after partial/unpaid).
+	created, _, err := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{
+		{TenantID: ten.ID, Rent: 5000},
+	})
+	if err != nil || len(created) != 1 {
+		t.Fatalf("batch nov: err=%v len=%d", err, len(created))
+	}
+	if created[0].ExtraCharge != 0 || created[0].TotalAmount != 5000 {
+		t.Fatalf("expected default extra_charge=0 total=5000, got %+v", created[0])
+	}
+
+	// Update Nov bill with optional extra charge and confirm total updates cleanly.
+	updated, err := queries.UpdateBill(db, created[0].ID, 5000, 0, 0, "2026-11-05", "", database.UtilityCharges{
+		ExtraCharge:     200,
+		ExtraChargeNote: "Late fee",
+	})
+	if err != nil {
+		t.Fatalf("update bill with extra: %v", err)
+	}
+	if updated.ExtraCharge != 200 || updated.ExtraChargeNote != "Late fee" || updated.TotalAmount != 5200 {
+		t.Fatalf("unexpected updated bill: %+v", updated)
+	}
+
+	// Record payment with an additional optional extra charge (e.g. Rs 100) atomically.
+	if _, err := queries.RecordPaymentWithExtra(db, updated.ID, 5300, "2026-11-15", "UPI", "TXN1", "", 100, "Extended delay"); err != nil {
+		t.Fatalf("RecordPaymentWithExtra: %v", err)
+	}
+	after, err := queries.GetBillByID(db, updated.ID)
+	if err != nil {
+		t.Fatalf("GetBillByID: %v", err)
+	}
+	if after.ExtraCharge != 300 || after.TotalAmount != 5300 || after.PaidAmount != 5300 || after.Status != "PAID" {
+		t.Fatalf("expected extra=300 total=5300 paid=5300 PAID, got %+v", after)
+	}
+	if after.ExtraChargeNote != "Late fee; Extended delay" {
+		t.Fatalf("unexpected merged extra_charge_note: %q", after.ExtraChargeNote)
+	}
+
+	ledger, err := queries.GetTenantLedger(db, ten.ID)
+	if err != nil {
+		t.Fatalf("GetTenantLedger: %v", err)
+	}
+	if ledger.Outstanding != 0 {
+		t.Fatalf("expected ledger outstanding 0 after settling bill+extra, got %v", ledger.Outstanding)
+	}
+
+	// Negative extra charge must be rejected.
+	if _, err := queries.RecordPaymentWithExtra(db, updated.ID, 100, "2026-11-16", "Cash", "", "", -50, ""); err == nil {
+		t.Fatal("expected error for negative extra charge")
+	}
+}
+
+func TestDashboardUnbilledRespectsMoveInAndPrevCycle(t *testing.T) {
+	db := setupTestDB(t)
+	prop, err := queries.CreateProperty(db, "Oak Block", "", 7000)
+	if err != nil {
+		t.Fatalf("create prop: %v", err)
+	}
+
+	now := time.Now()
+	prevMonth := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, now.Location()).Format("2006-01")
+	curMonth := now.Format("2006-01")
+
+	// Tenant A moved in before/during prevMonth -> unbilled until prevMonth bill exists.
+	tenA, err := queries.CreateTenant(db, "Tenant A", "1111111111", "", prop.ID, 7000, prevMonth+"-01", 0, 0, true)
+	if err != nil {
+		t.Fatalf("create tenant A: %v", err)
+	}
+	// Tenant B moved in during current month -> should NOT be flagged unbilled for prevMonth.
+	if _, err := queries.CreateTenant(db, "Tenant B", "2222222222", "", prop.ID, 7000, curMonth+"-05", 0, 0, true); err != nil {
+		t.Fatalf("create tenant B: %v", err)
+	}
+
+	summary, err := queries.GetDashboardSummary(db)
+	if err != nil {
+		t.Fatalf("GetDashboardSummary: %v", err)
+	}
+	if summary.UnbilledTenants != 1 {
+		t.Fatalf("expected 1 unbilled tenant for %s, got %d", prevMonth, summary.UnbilledTenants)
+	}
+
+	if _, _, err := queries.BatchCreateMonthlyBills(db, prevMonth, []database.BatchBillEntry{{TenantID: tenA.ID, Rent: 7000}}); err != nil {
+		t.Fatalf("batch create prevMonth: %v", err)
+	}
+	summaryAfter, err := queries.GetDashboardSummary(db)
+	if err != nil {
+		t.Fatalf("GetDashboardSummary after: %v", err)
+	}
+	if summaryAfter.UnbilledTenants != 0 {
+		t.Fatalf("expected 0 unbilled tenants after billing %s, got %d", prevMonth, summaryAfter.UnbilledTenants)
 	}
 }

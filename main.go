@@ -50,7 +50,7 @@ func init() {
 	flag.StringVar(&token, "token", "", "app token for API authentication")
 	flag.StringVar(&dbPath, "db-path", "", "path to SQLite database file")
 	flag.BoolVar(&server, "server", false, "headless server mode, no GUI window")
-	flag.BoolVar(&kiosk, "kiosk", false, "launch Chromium in kiosk mode")
+	flag.BoolVar(&kiosk, "kiosk", false, "launch Chromium in full-screen kiosk mode")
 	flag.BoolVar(&resetPIN, "reset-pin", false, "reset/disable PIN and exit")
 	flag.BoolVar(&showVer, "version", false, "print version and exit")
 }
@@ -75,7 +75,7 @@ func main() {
 		localHost = "127.0.0.1"
 	}
 	localAddr := net.JoinHostPort(localHost, port)
-	launchURL := buildLaunchURL(localAddr, token, kiosk)
+	launchURL := buildLaunchURL(localAddr, token)
 
 	// Check if an instance is already running on this port (skip if -reset-pin).
 	if !resetPIN && tryConnectRunningInstance(localAddr) {
@@ -164,15 +164,10 @@ func main() {
 	log.Println("rentbill stopped")
 }
 
-func buildLaunchURL(addr, appToken string, isKiosk bool) string {
+func buildLaunchURL(addr, appToken string) string {
 	u := "http://" + addr
-	sep := "?"
-	if isKiosk {
-		u += sep + "kiosk=1"
-		sep = "&"
-	}
 	if appToken != "" {
-		u += sep + "token=" + appToken
+		u += "?token=" + appToken
 	}
 	return u
 }

@@ -464,6 +464,53 @@ func TestSettingsDBPathSwitch(t *testing.T) {
 	}
 }
 
+func TestExtraChargeOptionalAPI(t *testing.T) {
+	server, _ := setupTestServer(t)
+	defer server.Close()
+
+	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{"name": "Cedar Residency", "default_rent": 6000})
+	var prop database.Property
+	requireCreated(t, propRes, &prop)
+
+	tenRes := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Vikram", "property_id": prop.ID, "rent": 6000})
+	var ten database.Tenant
+	requireCreated(t, tenRes, &ten)
+
+	// Create bill without extra charge (optional defaults to 0).
+	billRes := POSTJSON(t, server, "/api/bills", map[string]interface{}{
+		"tenant_id":     ten.ID,
+		"property_id":   prop.ID,
+		"billing_month": "2026-11",
+		"due_date":      "2026-11-05",
+		"rent":          6000,
+	})
+	var bill database.Bill
+	requireCreated(t, billRes, &bill)
+	if bill.ExtraCharge != 0 || bill.TotalAmount != 6000 {
+		t.Fatalf("expected extra=0 total=6000, got %+v", bill)
+	}
+
+	// Record payment with optional extra charge and reason atomically.
+	payRes := POSTJSON(t, server, "/api/bills/"+jsonID(bill.ID)+"/payments", map[string]interface{}{
+		"amount":            6300,
+		"payment_date":      "2026-11-12",
+		"payment_method":    "UPI",
+		"extra_charge":      300,
+		"extra_charge_note": "Late fee (7d)",
+	})
+	if payRes.StatusCode != http.StatusCreated {
+		b, _ := io.ReadAll(payRes.Body)
+		t.Fatalf("expected 201 recording payment with extra charge, got %d: %s", payRes.StatusCode, string(b))
+	}
+
+	getBillRes := GET(t, server, "/api/bills/"+jsonID(bill.ID))
+	var updated database.Bill
+	requireOK(t, getBillRes, &updated)
+	if updated.ExtraCharge != 300 || updated.ExtraChargeNote != "Late fee (7d)" || updated.TotalAmount != 6300 || updated.PaidAmount != 6300 || updated.Status != "PAID" {
+		t.Fatalf("unexpected updated bill after payment with extra charge: %+v", updated)
+	}
+}
+
 func jsonID(id int64) string {
 	return strconv.FormatInt(id, 10)
 }
