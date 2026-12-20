@@ -10,7 +10,7 @@ import (
 )
 
 // CreateCreditNote inserts a new credit note for a tenant.
-func CreateCreditNote(db *database.DB, tenantID, propertyID int64, billID *int64, amount float64, reason, issueDate string) (*database.CreditNote, error) {
+func CreateCreditNote(db *database.DB, tenantID, propertyID int64, billID *int64, amount int64, reason, issueDate string) (*database.CreditNote, error) {
 	if tenantID <= 0 {
 		return nil, fmt.Errorf("tenant_id is required")
 	}
@@ -44,7 +44,7 @@ func CreateCreditNote(db *database.DB, tenantID, propertyID int64, billID *int64
 	result, err := db.Exec(`
 		INSERT INTO credit_notes (credit_number, tenant_id, property_id, bill_id, amount, reason, issue_date, status, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`,
-		creditNumber, tenantID, propertyID, billIDVal, amount, strings.TrimSpace(reason), issueDate, now,
+		creditNumber, tenantID, propertyID, billIDVal, FloatFromPaise(amount), strings.TrimSpace(reason), issueDate, now,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("insert credit note: %w", err)
@@ -128,7 +128,7 @@ func GetCreditNoteByID(db *database.DB, id int64) (*database.CreditNote, error) 
 }
 
 // UpdateCreditNote updates credit note fields.
-func UpdateCreditNote(db *database.DB, id int64, amount float64, reason, issueDate, status string) (*database.CreditNote, error) {
+func UpdateCreditNote(db *database.DB, id int64, amount int64, reason, issueDate, status string) (*database.CreditNote, error) {
 	if amount <= 0 {
 		return nil, fmt.Errorf("credit note amount must be positive")
 	}
@@ -145,7 +145,7 @@ func UpdateCreditNote(db *database.DB, id int64, amount float64, reason, issueDa
 		UPDATE credit_notes
 		SET amount = ?, reason = ?, issue_date = ?, status = ?
 		WHERE id = ? AND deleted_at IS NULL`,
-		amount, strings.TrimSpace(reason), strings.TrimSpace(issueDate), status, id,
+		FloatFromPaise(amount), strings.TrimSpace(reason), strings.TrimSpace(issueDate), status, id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("update credit note: %w", err)
@@ -203,17 +203,17 @@ func GetUnappliedCreditNotesForBill(dbtx dbTx, tenantID, billID int64) ([]*datab
 
 // ApplyCreditNotesToBill applies all eligible unapplied ACTIVE credit notes for the
 // tenant to the bill: reduces the bill's total_amount by the credit sum and marks
-// the credit notes as APPLIED linked to the bill. Returns the total credit applied.
-func ApplyCreditNotesToBill(dbtx dbTx, tenantID, billID int64) (float64, error) {
+// the credit notes as APPLIED linked to the bill. Returns the total credit applied (in paise).
+func ApplyCreditNotesToBill(dbtx dbTx, tenantID, billID int64) (int64, error) {
 	notes, err := GetUnappliedCreditNotesForBill(dbtx, tenantID, billID)
 	if err != nil {
 		return 0, err
 	}
 
-	var total float64
+	var total int64
 	now := database.Now()
 	for _, cn := range notes {
-		total = roundINR(total + cn.Amount)
+		total += cn.Amount
 		if _, err := dbtx.Exec(`
 			UPDATE credit_notes SET status = 'APPLIED', bill_id = ?
 			WHERE id = ? AND deleted_at IS NULL AND status = 'ACTIVE'`,
@@ -225,26 +225,28 @@ func ApplyCreditNotesToBill(dbtx dbTx, tenantID, billID int64) (float64, error) 
 	if total > 0 {
 		if _, err := dbtx.Exec(`
 			UPDATE bills SET total_amount = ROUND(total_amount - ?, 2), updated_at = ?
-			WHERE id = ? AND deleted_at IS NULL`, total, now, billID); err != nil {
+			WHERE id = ? AND deleted_at IS NULL`, FloatFromPaise(total), now, billID); err != nil {
 			return 0, err
 		}
 	}
 
-	return roundINR(total), nil
+	return total, nil
 }
 
 func scanCreditNote(rows *sql.Rows) (*database.CreditNote, error) {
 	var cn database.CreditNote
 	var billID sql.NullInt64
 	var reason, deletedAt sql.NullString
+	var amount float64
 	err := rows.Scan(
 		&cn.ID, &cn.CreditNumber, &cn.TenantID, &cn.TenantName,
 		&cn.PropertyID, &cn.PropertyName, &billID,
-		&cn.Amount, &reason, &cn.IssueDate, &cn.Status, &cn.CreatedAt, &deletedAt,
+		&amount, &reason, &cn.IssueDate, &cn.Status, &cn.CreatedAt, &deletedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	cn.Amount = PaiseFromFloat(amount)
 	if billID.Valid {
 		cn.BillID = &billID.Int64
 	}
@@ -259,14 +261,16 @@ func scanCreditNoteRow(row *sql.Row) (*database.CreditNote, error) {
 	var cn database.CreditNote
 	var billID sql.NullInt64
 	var reason, deletedAt sql.NullString
+	var amount float64
 	err := row.Scan(
 		&cn.ID, &cn.CreditNumber, &cn.TenantID, &cn.TenantName,
 		&cn.PropertyID, &cn.PropertyName, &billID,
-		&cn.Amount, &reason, &cn.IssueDate, &cn.Status, &cn.CreatedAt, &deletedAt,
+		&amount, &reason, &cn.IssueDate, &cn.Status, &cn.CreatedAt, &deletedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	cn.Amount = PaiseFromFloat(amount)
 	if billID.Valid {
 		cn.BillID = &billID.Int64
 	}

@@ -130,7 +130,7 @@ func RestoreBackup(db *database.DB, data []byte) error {
 		if _, err := tx.Exec(`
 			INSERT INTO properties (id, name, address, default_rent, created_at)
 			VALUES (?, ?, ?, ?, ?)`,
-			p.ID, p.Name, p.Address, p.DefaultRent, p.CreatedAt,
+			p.ID, p.Name, p.Address, FloatFromPaise(p.DefaultRent), p.CreatedAt,
 		); err != nil {
 			return fmt.Errorf("restore property %d: %w", p.ID, err)
 		}
@@ -151,9 +151,9 @@ func RestoreBackup(db *database.DB, data []byte) error {
 				water_mode, water_fixed, water_rate, water_last_reading,
 				payment_upi, payment_bank_name, payment_account_no, payment_ifsc, is_active, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			t.ID, t.Name, t.Phone, t.Email, propID, t.Rent, t.MaintenanceCharge, t.MoveInDate,
-			t.SecurityDeposit, t.OpeningArrear, t.EBRate, t.EBLastReading,
-			wm, t.WaterFixed, t.WaterRate, t.WaterLastReading,
+			t.ID, t.Name, t.Phone, t.Email, propID, FloatFromPaise(t.Rent), FloatFromPaise(t.MaintenanceCharge), t.MoveInDate,
+			FloatFromPaise(t.SecurityDeposit), FloatFromPaise(t.OpeningArrear), FloatFromPaise(t.EBRate), t.EBLastReading,
+			wm, FloatFromPaise(t.WaterFixed), FloatFromPaise(t.WaterRate), t.WaterLastReading,
 			t.PaymentUPI, t.PaymentBankName, t.PaymentAccountNo, t.PaymentIFSC, boolToInt(t.IsActive), t.CreatedAt,
 		); err != nil {
 			return fmt.Errorf("restore tenant %d: %w", t.ID, err)
@@ -181,10 +181,10 @@ func RestoreBackup(db *database.DB, data []byte) error {
 				carried_to_bill_id, created_at, updated_at, deleted_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			b.ID, b.BillNumber, b.TenantID, b.PropertyID, b.BillingMonth, b.IssueDate, b.DueDate,
-			b.Rent, b.MaintenanceCharge, b.EBPrevReading, b.EBCurrReading, b.EBUnits, b.EBRate, b.EBAmount,
-			wm, b.WaterPrevReading, b.WaterCurrReading, b.WaterUnits, b.WaterRate, b.WaterAmount,
-			b.ExtraCharge, b.ExtraChargeNote,
-			b.PreviousBalance, b.DiscountAmount, b.TotalAmount, b.PaidAmount, b.Status, b.Notes,
+			FloatFromPaise(b.Rent), FloatFromPaise(b.MaintenanceCharge), b.EBPrevReading, b.EBCurrReading, b.EBUnits, FloatFromPaise(b.EBRate), FloatFromPaise(b.EBAmount),
+			wm, b.WaterPrevReading, b.WaterCurrReading, b.WaterUnits, FloatFromPaise(b.WaterRate), FloatFromPaise(b.WaterAmount),
+			FloatFromPaise(b.ExtraCharge), b.ExtraChargeNote,
+			FloatFromPaise(b.PreviousBalance), FloatFromPaise(b.DiscountAmount), FloatFromPaise(b.TotalAmount), FloatFromPaise(b.PaidAmount), b.Status, b.Notes,
 			carriedTo, b.CreatedAt, b.UpdatedAt, deletedAt,
 		); err != nil {
 			return fmt.Errorf("restore bill %d: %w", b.ID, err)
@@ -199,7 +199,7 @@ func RestoreBackup(db *database.DB, data []byte) error {
 		if _, err := tx.Exec(`
 			INSERT INTO payments (id, bill_id, amount, payment_date, payment_method, reference_no, notes, created_at, deleted_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, p.BillID, p.Amount, p.PaymentDate, p.PaymentMethod, p.ReferenceNo, p.Notes, p.CreatedAt, deletedAt,
+			p.ID, p.BillID, FloatFromPaise(p.Amount), p.PaymentDate, p.PaymentMethod, p.ReferenceNo, p.Notes, p.CreatedAt, deletedAt,
 		); err != nil {
 			return fmt.Errorf("restore payment %d: %w", p.ID, err)
 		}
@@ -216,7 +216,7 @@ func RestoreBackup(db *database.DB, data []byte) error {
 		if _, err := tx.Exec(`
 			INSERT INTO expenses (id, property_id, title, category, amount, expense_date, paid_to, payment_method, notes, created_at, deleted_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			e.ID, propID, e.Title, e.Category, e.Amount, e.ExpenseDate, e.PaidTo, e.PaymentMethod, e.Notes, e.CreatedAt, deletedAt,
+			e.ID, propID, e.Title, e.Category, FloatFromPaise(e.Amount), e.ExpenseDate, e.PaidTo, e.PaymentMethod, e.Notes, e.CreatedAt, deletedAt,
 		); err != nil {
 			return fmt.Errorf("restore expense %d: %w", e.ID, err)
 		}
@@ -233,7 +233,7 @@ func RestoreBackup(db *database.DB, data []byte) error {
 		if _, err := tx.Exec(`
 			INSERT INTO credit_notes (id, credit_number, tenant_id, property_id, bill_id, amount, reason, issue_date, status, created_at, deleted_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			cn.ID, cn.CreditNumber, cn.TenantID, cn.PropertyID, billID, cn.Amount, cn.Reason, cn.IssueDate, cn.Status, cn.CreatedAt, deletedAt,
+			cn.ID, cn.CreditNumber, cn.TenantID, cn.PropertyID, billID, FloatFromPaise(cn.Amount), cn.Reason, cn.IssueDate, cn.Status, cn.CreatedAt, deletedAt,
 		); err != nil {
 			return fmt.Errorf("restore credit note %d: %w", cn.ID, err)
 		}

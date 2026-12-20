@@ -9,7 +9,7 @@ import (
 )
 
 // CreateProperty inserts a new property.
-func CreateProperty(db *database.DB, name, address string, defaultRent float64) (*database.Property, error) {
+func CreateProperty(db *database.DB, name, address string, defaultRent int64) (*database.Property, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("property name is required")
@@ -22,7 +22,7 @@ func CreateProperty(db *database.DB, name, address string, defaultRent float64) 
 	result, err := db.Exec(`
 		INSERT INTO properties (name, address, default_rent, created_at)
 		VALUES (?, ?, ?, ?)`,
-		name, strings.TrimSpace(address), defaultRent, now,
+		name, strings.TrimSpace(address), FloatFromPaise(defaultRent), now,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("insert property: %w", err)
@@ -85,7 +85,7 @@ func GetPropertyByID(db *database.DB, id int64) (*database.Property, error) {
 }
 
 // UpdateProperty updates property fields.
-func UpdateProperty(db *database.DB, id int64, name, address string, defaultRent float64) (*database.Property, error) {
+func UpdateProperty(db *database.DB, id int64, name, address string, defaultRent int64) (*database.Property, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("property name is required")
@@ -96,7 +96,7 @@ func UpdateProperty(db *database.DB, id int64, name, address string, defaultRent
 
 	res, err := db.Exec(`
 		UPDATE properties SET name = ?, address = ?, default_rent = ?
-		WHERE id = ?`, name, strings.TrimSpace(address), defaultRent, id,
+		WHERE id = ?`, name, strings.TrimSpace(address), FloatFromPaise(defaultRent), id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("update property: %w", err)
@@ -184,21 +184,25 @@ func GetPropertyTenants(db *database.DB, propertyID int64) ([]*database.Tenant, 
 func scanProperty(rows *sql.Rows) (*database.Property, error) {
 	var p database.Property
 	var address sql.NullString
-	err := rows.Scan(&p.ID, &p.Name, &address, &p.DefaultRent, &p.CreatedAt)
+	var defaultRent float64
+	err := rows.Scan(&p.ID, &p.Name, &address, &defaultRent, &p.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
 	p.Address = address.String
+	p.DefaultRent = PaiseFromFloat(defaultRent)
 	return &p, nil
 }
 
 func scanPropertyRow(row *sql.Row) (*database.Property, error) {
 	var p database.Property
 	var address sql.NullString
-	err := row.Scan(&p.ID, &p.Name, &address, &p.DefaultRent, &p.CreatedAt)
+	var defaultRent float64
+	err := row.Scan(&p.ID, &p.Name, &address, &defaultRent, &p.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
 	p.Address = address.String
+	p.DefaultRent = PaiseFromFloat(defaultRent)
 	return &p, nil
 }

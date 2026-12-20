@@ -49,7 +49,7 @@ func TestCRUDProperty(t *testing.T) {
 	res := POSTJSON(t, server, "/api/properties", map[string]interface{}{
 		"name":         "Green Apartments",
 		"address":      "Flat 3B, MG Road",
-		"default_rent": 8000.0,
+		"default_rent": 800000,
 	})
 	var prop database.Property
 	requireCreated(t, res, &prop)
@@ -86,7 +86,7 @@ func TestCRUDTenant(t *testing.T) {
 	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{
 		"name":         "Test Property",
 		"address":      "Addr",
-		"default_rent": 5000.0,
+		"default_rent": 500000,
 	})
 	var prop database.Property
 	requireCreated(t, propRes, &prop)
@@ -97,7 +97,7 @@ func TestCRUDTenant(t *testing.T) {
 		"phone":              "9876543210",
 		"email":              "ramesh@example.com",
 		"property_id":        prop.ID,
-		"rent":               5000.0,
+		"rent":               500000,
 		"payment_upi":        "owner@upi",
 		"payment_bank_name":  "SBI",
 		"payment_account_no": "1234567890",
@@ -124,7 +124,7 @@ func TestBillLifecycleAndEdit(t *testing.T) {
 	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{
 		"name":         "Prop",
 		"address":      "Addr",
-		"default_rent": 5000.0,
+		"default_rent": 500000,
 	})
 	var prop database.Property
 	requireCreated(t, propRes, &prop)
@@ -132,7 +132,7 @@ func TestBillLifecycleAndEdit(t *testing.T) {
 	tenantRes := POSTJSON(t, server, "/api/tenants", map[string]interface{}{
 		"name":        "Tenant",
 		"property_id": prop.ID,
-		"rent":        5000.0,
+		"rent":        500000,
 		"is_active":   true,
 	})
 	var tenant database.Tenant
@@ -144,11 +144,11 @@ func TestBillLifecycleAndEdit(t *testing.T) {
 		"billing_month": currentMonthStr(),
 		"issue_date":    futureDateStr(0),
 		"due_date":      futureDateStr(10),
-		"rent":          5000.0,
+		"rent":          500000,
 	})
 	var bill database.Bill
 	requireCreated(t, billRes, &bill)
-	if bill.TotalAmount != 5000.0 || bill.Status != "DRAFT" {
+	if bill.TotalAmount != 500000 || bill.Status != "DRAFT" {
 		t.Fatalf("unexpected bill: %+v", bill)
 	}
 
@@ -179,14 +179,14 @@ func TestBillLifecycleAndEdit(t *testing.T) {
 	}
 	var editedBill database.Bill
 	requireOK(t, putRes, &editedBill)
-	// 5500 + (50 * 8 = 400) + 200 - 500 = 5600
-	if editedBill.EBUnits != 50 || editedBill.EBAmount != 400 || editedBill.WaterAmount != 200 || editedBill.TotalAmount != 5600.0 || editedBill.Status != "SENT" {
+	// 550000 + (50 * 800 = 40000) + 20000 - 50000 = 560000
+	if editedBill.EBUnits != 50 || editedBill.EBAmount != 40000 || editedBill.WaterAmount != 20000 || editedBill.TotalAmount != 560000 || editedBill.Status != "SENT" {
 		t.Fatalf("unexpected edited bill: %+v", editedBill)
 	}
 
 	// Record full payment.
 	payRes := POSTJSON(t, server, "/api/bills/"+jsonID(bill.ID)+"/payments", map[string]interface{}{
-		"amount":         5600.0,
+		"amount":         560000,
 		"payment_date":   futureDateStr(0),
 		"payment_method": "UPI",
 		"reference_no":   "upi123",
@@ -209,24 +209,24 @@ func TestBatchCreateIdempotent(t *testing.T) {
 	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{
 		"name":         "Prop",
 		"address":      "Addr",
-		"default_rent": 6000.0,
+		"default_rent": 600000,
 	})
 	var prop database.Property
 	requireCreated(t, propRes, &prop)
 
-	t1Res := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Tenant 1", "property_id": prop.ID, "rent": 6000.0})
+	t1Res := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Tenant 1", "property_id": prop.ID, "rent": 600000})
 	var t1 database.Tenant
 	requireCreated(t, t1Res, &t1)
 
-	t2Res := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Tenant 2", "property_id": prop.ID, "rent": 6000.0})
+	t2Res := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Tenant 2", "property_id": prop.ID, "rent": 600000})
 	var t2 database.Tenant
 	requireCreated(t, t2Res, &t2)
 
 	batchRes := POSTJSON(t, server, "/api/bills/batch", map[string]interface{}{
 		"month": "2026-12",
 		"entries": []map[string]interface{}{
-			{"tenant_id": t1.ID, "rent": 6000.0},
-			{"tenant_id": t2.ID, "rent": 6000.0},
+			{"tenant_id": t1.ID, "rent": 600000},
+			{"tenant_id": t2.ID, "rent": 600000},
 		},
 	})
 	var batchResult map[string]interface{}
@@ -238,8 +238,8 @@ func TestBatchCreateIdempotent(t *testing.T) {
 	batchRes2 := POSTJSON(t, server, "/api/bills/batch", map[string]interface{}{
 		"month": "2026-12",
 		"entries": []map[string]interface{}{
-			{"tenant_id": t1.ID, "rent": 6000.0},
-			{"tenant_id": t2.ID, "rent": 6000.0},
+			{"tenant_id": t1.ID, "rent": 600000},
+			{"tenant_id": t2.ID, "rent": 600000},
 		},
 	})
 	var batchResult2 map[string]interface{}
@@ -468,11 +468,11 @@ func TestExtraChargeOptionalAPI(t *testing.T) {
 	server, _ := setupTestServer(t)
 	defer server.Close()
 
-	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{"name": "Cedar Residency", "default_rent": 6000})
+	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{"name": "Cedar Residency", "default_rent": 600000})
 	var prop database.Property
 	requireCreated(t, propRes, &prop)
 
-	tenRes := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Vikram", "property_id": prop.ID, "rent": 6000})
+	tenRes := POSTJSON(t, server, "/api/tenants", map[string]interface{}{"name": "Vikram", "property_id": prop.ID, "rent": 600000})
 	var ten database.Tenant
 	requireCreated(t, tenRes, &ten)
 
@@ -482,20 +482,20 @@ func TestExtraChargeOptionalAPI(t *testing.T) {
 		"property_id":   prop.ID,
 		"billing_month": "2026-11",
 		"due_date":      "2026-11-05",
-		"rent":          6000,
+		"rent":          600000,
 	})
 	var bill database.Bill
 	requireCreated(t, billRes, &bill)
-	if bill.ExtraCharge != 0 || bill.TotalAmount != 6000 {
-		t.Fatalf("expected extra=0 total=6000, got %+v", bill)
+	if bill.ExtraCharge != 0 || bill.TotalAmount != 600000 {
+		t.Fatalf("expected extra=0 total=600000, got %+v", bill)
 	}
 
 	// Record payment with optional extra charge and reason atomically.
 	payRes := POSTJSON(t, server, "/api/bills/"+jsonID(bill.ID)+"/payments", map[string]interface{}{
-		"amount":            6300,
+		"amount":            630000,
 		"payment_date":      "2026-11-12",
 		"payment_method":    "UPI",
-		"extra_charge":      300,
+		"extra_charge":      30000,
 		"extra_charge_note": "Late fee (7d)",
 	})
 	if payRes.StatusCode != http.StatusCreated {
@@ -506,7 +506,7 @@ func TestExtraChargeOptionalAPI(t *testing.T) {
 	getBillRes := GET(t, server, "/api/bills/"+jsonID(bill.ID))
 	var updated database.Bill
 	requireOK(t, getBillRes, &updated)
-	if updated.ExtraCharge != 300 || updated.ExtraChargeNote != "Late fee (7d)" || updated.TotalAmount != 6300 || updated.PaidAmount != 6300 || updated.Status != "PAID" {
+	if updated.ExtraCharge != 30000 || updated.ExtraChargeNote != "Late fee (7d)" || updated.TotalAmount != 630000 || updated.PaidAmount != 630000 || updated.Status != "PAID" {
 		t.Fatalf("unexpected updated bill after payment with extra charge: %+v", updated)
 	}
 }

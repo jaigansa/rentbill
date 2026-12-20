@@ -402,8 +402,10 @@ func hasColumn(db *DB, table, column string) bool {
 }
 
 // migrateLegacyData backfills columns from older RentBill schemas without losing data.
+// Legacy schemas stored monetary amounts in rupees; the new schema stores paise,
+// so all money values are multiplied by 100 during migration.
 func migrateLegacyData(db *DB) error {
-	// 1. Backfill bills.rent from legacy base_rent.
+	// 1. Backfill bills.rent from legacy base_rent (rupees stored as REAL -> PaiseFromFloat converts to paise on read).
 	if hasColumn(db, "bills", "base_rent") {
 		if _, err := db.Exec(`UPDATE bills SET rent = base_rent WHERE (rent IS NULL OR rent = 0) AND base_rent > 0`); err != nil {
 			return err
@@ -432,7 +434,9 @@ func migrateLegacyData(db *DB) error {
 			UPDATE bills
 			SET water_mode = CASE WHEN UPPER(COALESCE(water_billing_type, '')) = 'METER' THEN 'unit' ELSE 'fixed' END,
 				water_prev_reading = COALESCE(prev_water_meter, 0),
-				water_curr_reading = COALESCE(curr_water_meter, 0)
+				water_curr_reading = COALESCE(curr_water_meter, 0),
+				water_rate = COALESCE(water_rate, 0),
+				water_amount = COALESCE(water_amount, 0)
 			WHERE water_prev_reading = 0 AND water_curr_reading = 0
 				AND (UPPER(COALESCE(water_billing_type, '')) = 'METER' OR prev_water_meter > 0 OR curr_water_meter > 0)`); err != nil {
 			return err

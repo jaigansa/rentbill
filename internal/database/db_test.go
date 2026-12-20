@@ -37,7 +37,7 @@ func currentMonth() string {
 func TestCreatePropertyAndTenant(t *testing.T) {
 	db := setupTestDB(t)
 
-	prop, err := queries.CreateProperty(db, "Green Apartments", "Flat 3B, MG Road", 8000.0)
+	prop, err := queries.CreateProperty(db, "Green Apartments", "Flat 3B, MG Road", 800000)
 	if err != nil {
 		t.Fatalf("create property: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestCreatePropertyAndTenant(t *testing.T) {
 		t.Errorf("expected name 'Green Apartments', got %s", prop.Name)
 	}
 
-	tenant, err := queries.CreateTenant(db, "Ramesh Kumar", "9876543210", "ramesh@example.com", prop.ID, 8000.0, "2026-01-01", 10000.0, 0.0, true)
+	tenant, err := queries.CreateTenant(db, "Ramesh Kumar", "9876543210", "ramesh@example.com", prop.ID, 800000, "2026-01-01", 1000000, 0, true)
 	if err != nil {
 		t.Fatalf("create tenant: %v", err)
 	}
@@ -63,15 +63,15 @@ func TestCreatePropertyAndTenant(t *testing.T) {
 func TestCreateBillAndPayment(t *testing.T) {
 	db := setupTestDB(t)
 
-	prop, _ := queries.CreateProperty(db, "Test Property", "Addr", 5000.0)
-	tenant, _ := queries.CreateTenant(db, "Test Tenant", "1234567890", "t@example.com", prop.ID, 5000.0, "2026-01-01", 0.0, 0.0, true)
+	prop, _ := queries.CreateProperty(db, "Test Property", "Addr", 500000)
+	tenant, _ := queries.CreateTenant(db, "Test Tenant", "1234567890", "t@example.com", prop.ID, 500000, "2026-01-01", 0, 0, true)
 
-	bill, err := queries.CreateBill(db, tenant.ID, prop.ID, currentMonth(), futureDate(0), futureDate(10), 5000.0, 0.0, 0.0, "")
+	bill, err := queries.CreateBill(db, tenant.ID, prop.ID, currentMonth(), futureDate(0), futureDate(10), 500000, 0, 0, "")
 	if err != nil {
 		t.Fatalf("create bill: %v", err)
 	}
-	if bill.TotalAmount != 5000.0 {
-		t.Errorf("expected total 5000, got %.2f", bill.TotalAmount)
+	if bill.TotalAmount != 500000 {
+		t.Errorf("expected total 500000, got %d", bill.TotalAmount)
 	}
 	if bill.Status != "DRAFT" {
 		t.Errorf("expected status DRAFT, got %s", bill.Status)
@@ -87,12 +87,12 @@ func TestCreateBillAndPayment(t *testing.T) {
 	}
 
 	// Record payment.
-	payment, err := queries.RecordPayment(db, bill.ID, 5000.0, futureDate(0), "UPI", "upi123", "")
+	payment, err := queries.RecordPayment(db, bill.ID, 500000, futureDate(0), "UPI", "upi123", "")
 	if err != nil {
 		t.Fatalf("record payment: %v", err)
 	}
-	if payment.Amount != 5000.0 {
-		t.Errorf("expected payment 5000, got %.2f", payment.Amount)
+	if payment.Amount != 500000 {
+		t.Errorf("expected payment 500000, got %d", payment.Amount)
 	}
 
 	updatedBill, err := queries.GetBillByID(db, bill.ID)
@@ -102,22 +102,22 @@ func TestCreateBillAndPayment(t *testing.T) {
 	if updatedBill.Status != "PAID" {
 		t.Errorf("expected status PAID, got %s", updatedBill.Status)
 	}
-	if updatedBill.PaidAmount != 5000.0 {
-		t.Errorf("expected paid_amount 5000, got %.2f", updatedBill.PaidAmount)
+	if updatedBill.PaidAmount != 500000 {
+		t.Errorf("expected paid_amount 500000, got %d", updatedBill.PaidAmount)
 	}
 }
 
 func TestBatchCreateIdempotentAndBillNumbering(t *testing.T) {
 	db := setupTestDB(t)
 
-	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 6000.0)
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 600000)
 	var entries []database.BatchBillEntry
 	for i := 1; i <= 5; i++ {
-		ten, err := queries.CreateTenant(db, fmt.Sprintf("Tenant %d", i), "111", "", prop.ID, 6000.0, "2026-01-01", 0.0, 0.0, true)
+		ten, err := queries.CreateTenant(db, fmt.Sprintf("Tenant %d", i), "111", "", prop.ID, 600000, "2026-01-01", 0, 0, true)
 		if err != nil {
 			t.Fatalf("create tenant %d: %v", i, err)
 		}
-		entries = append(entries, database.BatchBillEntry{TenantID: ten.ID, Rent: 6000.0})
+		entries = append(entries, database.BatchBillEntry{TenantID: ten.ID, Rent: 600000})
 	}
 
 	created, skipped, err := queries.BatchCreateMonthlyBills(db, "2026-12", entries)
@@ -147,31 +147,31 @@ func TestBatchCreateIdempotentAndBillNumbering(t *testing.T) {
 func TestArrearsCarryForwardNoDoubleCounting(t *testing.T) {
 	db := setupTestDB(t)
 
-	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 5000.0)
-	// Tenant with rent=0 inherits property.default_rent=5000, opening_arrear=1000.
-	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "t@example.com", prop.ID, 0.0, "2026-01-01", 2000.0, 1000.0, true)
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 500000)
+	// Tenant with rent=0 inherits property.default_rent=500000, opening_arrear=100000.
+	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "t@example.com", prop.ID, 0, "2026-01-01", 200000, 100000, true)
 
-	// Month 1 (Oct): 5000 rent + 1000 opening_arrear = 6000. Pay 3000 -> unpaid 3000.
+	// Month 1 (Oct): 500000 rent + 100000 opening_arrear = 600000. Pay 300000 -> unpaid 300000.
 	created1, _, err := queries.BatchCreateMonthlyBills(db, "2026-10", []database.BatchBillEntry{{TenantID: tenant.ID}})
 	if err != nil {
 		t.Fatalf("batch Oct: %v", err)
 	}
 	octBill := created1[0]
-	if octBill.Rent != 5000.0 || octBill.PreviousBalance != 1000.0 || octBill.TotalAmount != 6000.0 {
+	if octBill.Rent != 500000 || octBill.PreviousBalance != 100000 || octBill.TotalAmount != 600000 {
 		t.Fatalf("unexpected Oct bill: %+v", octBill)
 	}
-	if _, err := queries.RecordPayment(db, octBill.ID, 3000.0, "2026-10-10", "UPI", "u1", ""); err != nil {
+	if _, err := queries.RecordPayment(db, octBill.ID, 300000, "2026-10-10", "UPI", "u1", ""); err != nil {
 		t.Fatalf("pay Oct: %v", err)
 	}
 
-	// Month 2 (Nov): carries 3000 -> total 8000. Pay 0.
+	// Month 2 (Nov): carries 300000 -> total 800000. Pay 0.
 	created2, _, err := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{{TenantID: tenant.ID}})
 	if err != nil {
 		t.Fatalf("batch Nov: %v", err)
 	}
 	novBill := created2[0]
-	if novBill.PreviousBalance != 3000.0 || novBill.TotalAmount != 8000.0 {
-		t.Fatalf("expected Nov prev=3000 total=8000, got prev=%.2f total=%.2f", novBill.PreviousBalance, novBill.TotalAmount)
+	if novBill.PreviousBalance != 300000 || novBill.TotalAmount != 800000 {
+		t.Fatalf("expected Nov prev=300000 total=800000, got prev=%d total=%d", novBill.PreviousBalance, novBill.TotalAmount)
 	}
 
 	// Check no double counting across arrears, dashboard, aging, ledger!
@@ -179,13 +179,13 @@ func TestArrearsCarryForwardNoDoubleCounting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get arrears: %v", err)
 	}
-	if arrears != 8000.0 {
-		t.Errorf("expected arrears 8000 (not 11000), got %.2f", arrears)
+	if arrears != 800000 {
+		t.Errorf("expected arrears 800000 (not 1100000), got %d", arrears)
 	}
 
 	dash, _ := queries.GetDashboardSummary(db)
-	if dash.TotalOutstanding != 8000.0 {
-		t.Errorf("expected dashboard outstanding 8000, got %.2f", dash.TotalOutstanding)
+	if dash.TotalOutstanding != 800000 {
+		t.Errorf("expected dashboard outstanding 800000, got %d", dash.TotalOutstanding)
 	}
 	if dash.OverdueBillsCount != 1 {
 		t.Errorf("expected 1 active overdue bill (Nov), got %d", dash.OverdueBillsCount)
@@ -195,26 +195,26 @@ func TestArrearsCarryForwardNoDoubleCounting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get ledger: %v", err)
 	}
-	if ledger.Outstanding != 8000.0 {
-		t.Errorf("expected ledger outstanding 8000, got %.2f", ledger.Outstanding)
+	if ledger.Outstanding != 800000 {
+		t.Errorf("expected ledger outstanding 800000, got %d", ledger.Outstanding)
 	}
 
-	// Month 3 (Dec): carries 8000 -> total 13000. Pay full 13000!
+	// Month 3 (Dec): carries 800000 -> total 1300000. Pay full 1300000!
 	created3, _, err := queries.BatchCreateMonthlyBills(db, "2026-12", []database.BatchBillEntry{{TenantID: tenant.ID}})
 	if err != nil {
 		t.Fatalf("batch Dec: %v", err)
 	}
 	decBill := created3[0]
-	if decBill.PreviousBalance != 8000.0 || decBill.TotalAmount != 13000.0 {
-		t.Fatalf("expected Dec prev=8000 total=13000, got prev=%.2f total=%.2f", decBill.PreviousBalance, decBill.TotalAmount)
+	if decBill.PreviousBalance != 800000 || decBill.TotalAmount != 1300000 {
+		t.Fatalf("expected Dec prev=800000 total=1300000, got prev=%d total=%d", decBill.PreviousBalance, decBill.TotalAmount)
 	}
-	if _, err := queries.RecordPayment(db, decBill.ID, 13000.0, "2026-12-05", "Bank", "b1", ""); err != nil {
+	if _, err := queries.RecordPayment(db, decBill.ID, 1300000, "2026-12-05", "Bank", "b1", ""); err != nil {
 		t.Fatalf("pay Dec: %v", err)
 	}
 
 	dashAfter, _ := queries.GetDashboardSummary(db)
 	if dashAfter.TotalOutstanding != 0 || dashAfter.OverdueBillsCount != 0 {
-		t.Errorf("expected 0 outstanding and 0 overdue after full payment, got outstanding=%.2f overdue=%d",
+		t.Errorf("expected 0 outstanding and 0 overdue after full payment, got outstanding=%d overdue=%d",
 			dashAfter.TotalOutstanding, dashAfter.OverdueBillsCount)
 	}
 }
@@ -222,48 +222,48 @@ func TestArrearsCarryForwardNoDoubleCounting(t *testing.T) {
 func TestPaymentUpdateFloatAndCarryPropagation(t *testing.T) {
 	db := setupTestDB(t)
 
-	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 5000.0)
-	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "", prop.ID, 5000.0, "2026-01-01", 0, 0, true)
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 500000)
+	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "", prop.ID, 500000, "2026-01-01", 0, 0, true)
 
 	b1List, _, _ := queries.BatchCreateMonthlyBills(db, "2026-10", []database.BatchBillEntry{{TenantID: tenant.ID}})
-	p, err := queries.RecordPayment(db, b1List[0].ID, 1234.56, "2026-10-05", "UPI", "ref1", "")
+	p, err := queries.RecordPayment(db, b1List[0].ID, 123456, "2026-10-05", "UPI", "ref1", "")
 	if err != nil {
-		t.Fatalf("record float payment: %v", err)
+		t.Fatalf("record payment: %v", err)
 	}
 
 	b2List, _, _ := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{{TenantID: tenant.ID}})
-	if b2List[0].PreviousBalance != 3765.44 {
-		t.Fatalf("expected carried 3765.44, got %.2f", b2List[0].PreviousBalance)
+	if b2List[0].PreviousBalance != 376544 {
+		t.Fatalf("expected carried 376544, got %d", b2List[0].PreviousBalance)
 	}
 
-	// Update earlier payment to 2000.56 -> should propagate to b2!
-	updatedP, err := queries.UpdatePayment(db, p.ID, 2000.56, "2026-10-05", "UPI", "ref1", "edited")
+	// Update earlier payment to 200056 -> should propagate to b2!
+	updatedP, err := queries.UpdatePayment(db, p.ID, 200056, "2026-10-05", "UPI", "ref1", "edited")
 	if err != nil {
 		t.Fatalf("update payment: %v", err)
 	}
-	if updatedP.Amount != 2000.56 {
-		t.Errorf("expected updated amount 2000.56, got %.2f", updatedP.Amount)
+	if updatedP.Amount != 200056 {
+		t.Errorf("expected updated amount 200056, got %d", updatedP.Amount)
 	}
 	b2Refreshed, _ := queries.GetBillByID(db, b2List[0].ID)
-	if b2Refreshed.PreviousBalance != 2999.44 {
-		t.Errorf("expected propagated prev balance 2999.44, got %.2f", b2Refreshed.PreviousBalance)
+	if b2Refreshed.PreviousBalance != 299944 {
+		t.Errorf("expected propagated prev balance 299944, got %d", b2Refreshed.PreviousBalance)
 	}
 
-	// Delete payment -> should propagate back to 5000.00!
+	// Delete payment -> should propagate back to 500000!
 	if err := queries.DeletePayment(db, p.ID); err != nil {
 		t.Fatalf("delete payment: %v", err)
 	}
 	b2AfterDel, _ := queries.GetBillByID(db, b2List[0].ID)
-	if b2AfterDel.PreviousBalance != 5000.0 {
-		t.Errorf("expected propagated prev balance 5000.00 after delete, got %.2f", b2AfterDel.PreviousBalance)
+	if b2AfterDel.PreviousBalance != 500000 {
+		t.Errorf("expected propagated prev balance 500000 after delete, got %d", b2AfterDel.PreviousBalance)
 	}
 }
 
 func TestSoftDeleteRestoresCarriedPriorBill(t *testing.T) {
 	db := setupTestDB(t)
 
-	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 5000.0)
-	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "t@example.com", prop.ID, 5000.0, "2026-01-01", 0.0, 0.0, true)
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 500000)
+	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "t@example.com", prop.ID, 500000, "2026-01-01", 0, 0, true)
 
 	b1List, _, _ := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{{TenantID: tenant.ID}})
 	b2List, _, _ := queries.BatchCreateMonthlyBills(db, "2026-12", []database.BatchBillEntry{{TenantID: tenant.ID}})
@@ -273,8 +273,8 @@ func TestSoftDeleteRestoresCarriedPriorBill(t *testing.T) {
 		t.Fatalf("delete bill: %v", err)
 	}
 	arrears, _ := queries.GetUnpaidArrearsByTenant(db, tenant.ID)
-	if arrears != 5000.0 {
-		t.Errorf("expected arrears restored to 5000.0 after deleting b2, got %.2f", arrears)
+	if arrears != 500000 {
+		t.Errorf("expected arrears restored to 500000 after deleting b2, got %d", arrears)
 	}
 	b1Reloaded, _ := queries.GetBillByID(db, b1List[0].ID)
 	if b1Reloaded.CarriedToBillID != nil {
@@ -285,20 +285,20 @@ func TestSoftDeleteRestoresCarriedPriorBill(t *testing.T) {
 func TestManualBillCarryForwardAndSettledStatus(t *testing.T) {
 	db := setupTestDB(t)
 
-	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 5000.0)
-	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "", prop.ID, 5000.0, "", 0, 0, true)
+	prop, _ := queries.CreateProperty(db, "Prop", "Addr", 500000)
+	tenant, _ := queries.CreateTenant(db, "Tenant", "111", "", prop.ID, 500000, "", 0, 0, true)
 
-	// Nov bill: 5000, partial payment 3000 -> status PARTIAL.
-	novBill, err := queries.CreateBill(db, tenant.ID, prop.ID, "2026-11", futureDate(0), futureDate(5), 5000, 0, 0, "")
+	// Nov bill: 500000, partial payment 300000 -> status PARTIAL.
+	novBill, err := queries.CreateBill(db, tenant.ID, prop.ID, "2026-11", futureDate(0), futureDate(5), 500000, 0, 0, "")
 	if err != nil {
 		t.Fatalf("create nov: %v", err)
 	}
-	if _, err := queries.RecordPayment(db, novBill.ID, 3000, futureDate(0), "UPI", "u1", ""); err != nil {
+	if _, err := queries.RecordPayment(db, novBill.ID, 300000, futureDate(0), "UPI", "u1", ""); err != nil {
 		t.Fatalf("pay nov: %v", err)
 	}
 
-	// Dec bill created manually (+ New Bill) carrying 2000 arrear.
-	decBill, err := queries.CreateBill(db, tenant.ID, prop.ID, "2026-12", futureDate(0), futureDate(10), 5000, 2000, 0, "")
+	// Dec bill created manually (+ New Bill) carrying 200000 arrear.
+	decBill, err := queries.CreateBill(db, tenant.ID, prop.ID, "2026-12", futureDate(0), futureDate(10), 500000, 200000, 0, "")
 	if err != nil {
 		t.Fatalf("create dec: %v", err)
 	}
@@ -309,8 +309,8 @@ func TestManualBillCarryForwardAndSettledStatus(t *testing.T) {
 		t.Fatalf("expected nov bill CARRIED to %d, got status=%s carried=%v", decBill.ID, novCarried.Status, novCarried.CarriedToBillID)
 	}
 
-	// Pay Dec bill in full (7000) -> BOTH Dec and Nov bills must report PAID!
-	if _, err := queries.RecordPayment(db, decBill.ID, 7000, futureDate(0), "UPI", "u2", ""); err != nil {
+	// Pay Dec bill in full (700000) -> BOTH Dec and Nov bills must report PAID!
+	if _, err := queries.RecordPayment(db, decBill.ID, 700000, futureDate(0), "UPI", "u2", ""); err != nil {
 		t.Fatalf("pay dec: %v", err)
 	}
 	novSettled, _ := queries.GetBillByID(db, novBill.ID)
@@ -344,8 +344,8 @@ func TestSettingsPersistAcrossRestartAndDueDate(t *testing.T) {
 		t.Fatalf("expected persisted due_date_day '15', got %q", val)
 	}
 
-	prop, _ := queries.CreateProperty(db2, "Prop", "Addr", 4000.0)
-	ten, _ := queries.CreateTenant(db2, "Ten", "111", "", prop.ID, 4000.0, "", 0, 0, true)
+	prop, _ := queries.CreateProperty(db2, "Prop", "Addr", 400000)
+	ten, _ := queries.CreateTenant(db2, "Ten", "111", "", prop.ID, 400000, "", 0, 0, true)
 	created, _, err := queries.BatchCreateMonthlyBills(db2, "2026-11", []database.BatchBillEntry{{TenantID: ten.ID}})
 	if err != nil {
 		t.Fatalf("batch: %v", err)
@@ -360,7 +360,7 @@ func TestSettingsPersistAcrossRestartAndDueDate(t *testing.T) {
 	if err := queries.SetSetting(db2, "due_date_day", "31"); err != nil {
 		t.Fatalf("set due_date_day=31: %v", err)
 	}
-	febBill, err := queries.CreateBill(db2, ten.ID, prop.ID, "2027-01", "2027-02-01", "", 4000.0, 0, 0, "")
+	febBill, err := queries.CreateBill(db2, ten.ID, prop.ID, "2027-01", "2027-02-01", "", 400000, 0, 0, "")
 	if err != nil {
 		t.Fatalf("create feb bill: %v", err)
 	}
@@ -372,16 +372,16 @@ func TestSettingsPersistAcrossRestartAndDueDate(t *testing.T) {
 func TestAgingBucketsAndBackupRoundTrip(t *testing.T) {
 	db := setupTestDB(t)
 
-	p1, _ := queries.CreateProperty(db, "P1", "A1", 1000)
-	t1, _ := queries.CreateTenant(db, "T1", "111", "", p1.ID, 1000, "", 0, 0, true)
-	t2, _ := queries.CreateTenant(db, "T2", "222", "", p1.ID, 2000, "", 0, 0, true)
-	t3, _ := queries.CreateTenant(db, "T3", "333", "", p1.ID, 3000, "", 0, 0, true)
-	t4, _ := queries.CreateTenant(db, "T4", "444", "", p1.ID, 4000, "", 0, 0, true)
+	p1, _ := queries.CreateProperty(db, "P1", "A1", 100000)
+	t1, _ := queries.CreateTenant(db, "T1", "111", "", p1.ID, 100000, "", 0, 0, true)
+	t2, _ := queries.CreateTenant(db, "T2", "222", "", p1.ID, 200000, "", 0, 0, true)
+	t3, _ := queries.CreateTenant(db, "T3", "333", "", p1.ID, 300000, "", 0, 0, true)
+	t4, _ := queries.CreateTenant(db, "T4", "444", "", p1.ID, 400000, "", 0, 0, true)
 
-	_, _ = queries.CreateBill(db, t1.ID, p1.ID, "2026-12", futureDate(0), futureDate(5), 1000, 0, 0, "")
-	_, _ = queries.CreateBill(db, t2.ID, p1.ID, "2026-11", futureDate(-20), futureDate(-10), 2000, 0, 0, "")
-	_, _ = queries.CreateBill(db, t3.ID, p1.ID, "2026-10", futureDate(-50), futureDate(-40), 3000, 0, 0, "")
-	_, _ = queries.CreateBill(db, t4.ID, p1.ID, "2026-09", futureDate(-80), futureDate(-70), 4000, 0, 0, "")
+	_, _ = queries.CreateBill(db, t1.ID, p1.ID, "2026-12", futureDate(0), futureDate(5), 100000, 0, 0, "")
+	_, _ = queries.CreateBill(db, t2.ID, p1.ID, "2026-11", futureDate(-20), futureDate(-10), 200000, 0, 0, "")
+	_, _ = queries.CreateBill(db, t3.ID, p1.ID, "2026-10", futureDate(-50), futureDate(-40), 300000, 0, 0, "")
+	_, _ = queries.CreateBill(db, t4.ID, p1.ID, "2026-09", futureDate(-80), futureDate(-70), 400000, 0, 0, "")
 
 	aging, err := queries.GetReportAging(db, 0, 0)
 	if err != nil {
@@ -390,16 +390,16 @@ func TestAgingBucketsAndBackupRoundTrip(t *testing.T) {
 	if len(aging) != 4 {
 		t.Fatalf("expected 4 aging rows, got %d", len(aging))
 	}
-	if aging[0].Current != 1000 || aging[1].Overdue30 != 2000 || aging[2].Overdue60 != 3000 || aging[3].Overdue90 != 4000 {
+	if aging[0].Current != 100000 || aging[1].Overdue30 != 200000 || aging[2].Overdue60 != 300000 || aging[3].Overdue90 != 400000 {
 		t.Errorf("unexpected aging buckets: %+v %+v %+v %+v", aging[0], aging[1], aging[2], aging[3])
 	}
 
 	// Add property expense & credit note, then test backup/restore.
-	_, err = queries.CreateExpense(db, &p1.ID, "Plumber", "Maintenance", 500, futureDate(0), "Raju", "Cash", "")
+	_, err = queries.CreateExpense(db, &p1.ID, "Plumber", "Maintenance", 50000, futureDate(0), "Raju", "Cash", "")
 	if err != nil {
 		t.Fatalf("create expense: %v", err)
 	}
-	_, err = queries.CreateCreditNote(db, t1.ID, p1.ID, nil, 250, "Goodwill", futureDate(0))
+	_, err = queries.CreateCreditNote(db, t1.ID, p1.ID, nil, 25000, "Goodwill", futureDate(0))
 	if err != nil {
 		t.Fatalf("create credit note: %v", err)
 	}
@@ -415,7 +415,7 @@ func TestAgingBucketsAndBackupRoundTrip(t *testing.T) {
 	}
 
 	cns, _ := queries.GetCreditNotes(dbRestored, 0, 0, 0)
-	if len(cns) != 1 || cns[0].Amount != 250 {
+	if len(cns) != 1 || cns[0].Amount != 25000 {
 		t.Errorf("expected 1 credit note after restore, got %+v", cns)
 	}
 	exps, _ := queries.GetExpensesByProperty(dbRestored, p1.ID)
@@ -464,17 +464,17 @@ func TestPIN(t *testing.T) {
 func TestEBUnitAndWaterFixedAndUnitBilling(t *testing.T) {
 	db := setupTestDB(t)
 
-	prop, _ := queries.CreateProperty(db, "Oak", "Addr", 8000.0)
-	// Tenant 1: EB rate=8, initial reading=1000, Water fixed=350.
-	t1, _ := queries.CreateTenant(db, "T1", "111", "", prop.ID, 8000.0, "", 0, 0, true)
-	t1, err := queries.UpdateTenantUtilities(db, t1.ID, 8.0, 1000.0, "fixed", 350.0, 0.0, 0.0)
+	prop, _ := queries.CreateProperty(db, "Oak", "Addr", 800000)
+	// Tenant 1: EB rate=800 paise/unit, initial reading=1000, Water fixed=35000 paise.
+	t1, _ := queries.CreateTenant(db, "T1", "111", "", prop.ID, 800000, "", 0, 0, true)
+	t1, err := queries.UpdateTenantUtilities(db, t1.ID, 800, 1000.0, "fixed", 35000, 0, 0.0)
 	if err != nil {
 		t.Fatalf("update t1 utilities: %v", err)
 	}
 
-	// Tenant 2: EB rate=9, Water unit-based rate=15, initial reading=200.
-	t2, _ := queries.CreateTenant(db, "T2", "222", "", prop.ID, 6000.0, "", 0, 0, true)
-	_, err = queries.UpdateTenantUtilities(db, t2.ID, 9.0, 500.0, "unit", 0.0, 15.0, 200.0)
+	// Tenant 2: EB rate=900 paise/unit, Water unit-based rate=1500 paise/unit, initial reading=200.
+	t2, _ := queries.CreateTenant(db, "T2", "222", "", prop.ID, 600000, "", 0, 0, true)
+	_, err = queries.UpdateTenantUtilities(db, t2.ID, 900, 500.0, "unit", 0, 1500, 200.0)
 	if err != nil {
 		t.Fatalf("update t2 utilities: %v", err)
 	}
@@ -487,16 +487,16 @@ func TestEBUnitAndWaterFixedAndUnitBilling(t *testing.T) {
 	if len(preview) != 2 {
 		t.Fatalf("expected 2 preview items, got %d", len(preview))
 	}
-	if preview[0].EBPrevReading != 1000 || preview[0].WaterMode != "fixed" || preview[0].WaterAmount != 350 {
+	if preview[0].EBPrevReading != 1000 || preview[0].WaterMode != "fixed" || preview[0].WaterAmount != 35000 {
 		t.Fatalf("unexpected t1 preview: %+v", preview[0])
 	}
-	if preview[1].EBPrevReading != 500 || preview[1].WaterMode != "unit" || preview[1].WaterPrevReading != 200 || preview[1].WaterRate != 15 {
+	if preview[1].EBPrevReading != 500 || preview[1].WaterMode != "unit" || preview[1].WaterPrevReading != 200 || preview[1].WaterRate != 1500 {
 		t.Fatalf("unexpected t2 preview: %+v", preview[1])
 	}
 
 	// Batch generate Nov:
-	// T1: EB 1000->1120 (120 units * 8 = 960), Water fixed = 350 => total = 8000 + 960 + 350 = 9310.
-	// T2: EB 500->550 (50 units * 9 = 450), Water 200->220 (20 units * 15 = 300) => total = 6000 + 450 + 300 = 6750.
+	// T1: EB 1000->1120 (120 units * 800 paise = 96000), Water fixed = 35000 => total = 800000 + 96000 + 35000 = 931000.
+	// T2: EB 500->550 (50 units * 900 paise = 45000), Water 200->220 (20 units * 1500 paise = 30000) => total = 600000 + 45000 + 30000 = 675000.
 	created, _, err := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{
 		{
 			TenantID: t1.ID,
@@ -516,10 +516,10 @@ func TestEBUnitAndWaterFixedAndUnitBilling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("batch Nov: %v", err)
 	}
-	if created[0].EBUnits != 120 || created[0].EBAmount != 960 || created[0].WaterAmount != 350 || created[0].TotalAmount != 9310 {
+	if created[0].EBUnits != 120 || created[0].EBAmount != 96000 || created[0].WaterAmount != 35000 || created[0].TotalAmount != 931000 {
 		t.Fatalf("unexpected Nov bill t1: %+v", created[0])
 	}
-	if created[1].EBUnits != 50 || created[1].EBAmount != 450 || created[1].WaterUnits != 20 || created[1].WaterAmount != 300 || created[1].TotalAmount != 6750 {
+	if created[1].EBUnits != 50 || created[1].EBAmount != 45000 || created[1].WaterUnits != 20 || created[1].WaterAmount != 30000 || created[1].TotalAmount != 675000 {
 		t.Fatalf("unexpected Nov bill t2: %+v", created[1])
 	}
 
@@ -665,7 +665,7 @@ func TestLegacySchemaMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetAllBills after migration: %v", err)
 	}
-	if len(bills) != 1 || bills[0].Rent != 5000 || bills[0].EBAmount != 700 || bills[0].WaterAmount != 300 || bills[0].IssueDate != "2026-11-03" {
+	if len(bills) != 1 || bills[0].Rent != 500000 || bills[0].EBAmount != 70000 || bills[0].WaterAmount != 30000 || bills[0].IssueDate != "2026-11-03" {
 		t.Fatalf("unexpected migrated bill: %+v", bills[0])
 	}
 
@@ -673,7 +673,7 @@ func TestLegacySchemaMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetTenantByID: %v", err)
 	}
-	if ten.EBRate != 7 || ten.WaterFixed != 300 || ten.EBLastReading != 200 || ten.MaintenanceCharge != 400 {
+	if ten.EBRate != 700 || ten.WaterFixed != 30000 || ten.EBLastReading != 200 || ten.MaintenanceCharge != 40000 {
 		t.Fatalf("unexpected migrated tenant: %+v", ten)
 	}
 
@@ -682,18 +682,18 @@ func TestLegacySchemaMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetBatchBillPreview: %v", err)
 	}
-	if len(preview) != 1 || preview[0].MaintenanceCharge != 400 || preview[0].TotalDue != 5700 {
-		t.Fatalf("expected preview maintenance 400 & total 5700, got %+v", preview)
+	if len(preview) != 1 || preview[0].MaintenanceCharge != 40000 || preview[0].TotalDue != 570000 {
+		t.Fatalf("expected preview maintenance 40000 & total 570000, got %+v", preview)
 	}
 	created, _, err := queries.BatchCreateMonthlyBills(db, "2026-12", []database.BatchBillEntry{{TenantID: 1}})
 	if err != nil {
 		t.Fatalf("BatchCreateMonthlyBills: %v", err)
 	}
-	if len(created) != 1 || created[0].MaintenanceCharge != 400 || created[0].TotalAmount != 5700 {
-		t.Fatalf("expected generated bill maintenance 400 & total 5700, got %+v", created)
+	if len(created) != 1 || created[0].MaintenanceCharge != 40000 || created[0].TotalAmount != 570000 {
+		t.Fatalf("expected generated bill maintenance 40000 & total 570000, got %+v", created)
 	}
 
-	if _, err := queries.CreateExpense(db, nil, "General", "Other", 100, "2026-12-01", "", "Cash", ""); err != nil {
+	if _, err := queries.CreateExpense(db, nil, "General", "Other", 10000, "2026-12-01", "", "Cash", ""); err != nil {
 		t.Fatalf("general NULL property expense after migration failed: %v", err)
 	}
 
@@ -709,48 +709,48 @@ func TestLegacySchemaMigration(t *testing.T) {
 
 func TestExtraChargeOptionalBatchEditAndCollect(t *testing.T) {
 	db := setupTestDB(t)
-	prop, err := queries.CreateProperty(db, "Maple Court", "", 5000)
+	prop, err := queries.CreateProperty(db, "Maple Court", "", 500000)
 	if err != nil {
 		t.Fatalf("create prop: %v", err)
 	}
-	ten, err := queries.CreateTenant(db, "Arun", "9999999999", "", prop.ID, 5000, "2026-10-01", 0, 0, true)
+	ten, err := queries.CreateTenant(db, "Arun", "9999999999", "", prop.ID, 500000, "2026-10-01", 0, 0, true)
 	if err != nil {
 		t.Fatalf("create tenant: %v", err)
 	}
 
-	// Optional extra charge on batch creation (0 for Nov, 250 late fee for Dec after partial/unpaid).
+	// Optional extra charge on batch creation (0 for Nov, 25000 late fee for Dec after partial/unpaid).
 	created, _, err := queries.BatchCreateMonthlyBills(db, "2026-11", []database.BatchBillEntry{
-		{TenantID: ten.ID, Rent: 5000},
+		{TenantID: ten.ID, Rent: 500000},
 	})
 	if err != nil || len(created) != 1 {
 		t.Fatalf("batch nov: err=%v len=%d", err, len(created))
 	}
-	if created[0].ExtraCharge != 0 || created[0].TotalAmount != 5000 {
-		t.Fatalf("expected default extra_charge=0 total=5000, got %+v", created[0])
+	if created[0].ExtraCharge != 0 || created[0].TotalAmount != 500000 {
+		t.Fatalf("expected default extra_charge=0 total=500000, got %+v", created[0])
 	}
 
 	// Update Nov bill with optional extra charge and confirm total updates cleanly.
-	updated, err := queries.UpdateBill(db, created[0].ID, 5000, 0, 0, "2026-11-05", "", database.UtilityCharges{
-		ExtraCharge:     200,
+	updated, err := queries.UpdateBill(db, created[0].ID, 500000, 0, 0, "2026-11-05", "", database.UtilityCharges{
+		ExtraCharge:     20000,
 		ExtraChargeNote: "Late fee",
 	})
 	if err != nil {
 		t.Fatalf("update bill with extra: %v", err)
 	}
-	if updated.ExtraCharge != 200 || updated.ExtraChargeNote != "Late fee" || updated.TotalAmount != 5200 {
+	if updated.ExtraCharge != 20000 || updated.ExtraChargeNote != "Late fee" || updated.TotalAmount != 520000 {
 		t.Fatalf("unexpected updated bill: %+v", updated)
 	}
 
-	// Record payment with an additional optional extra charge (e.g. Rs 100) atomically.
-	if _, err := queries.RecordPaymentWithExtra(db, updated.ID, 5300, "2026-11-15", "UPI", "TXN1", "", 100, "Extended delay"); err != nil {
+	// Record payment with an additional optional extra charge (e.g. Rs 100 = 10000 paise) atomically.
+	if _, err := queries.RecordPaymentWithExtra(db, updated.ID, 530000, "2026-11-15", "UPI", "TXN1", "", 10000, "Extended delay"); err != nil {
 		t.Fatalf("RecordPaymentWithExtra: %v", err)
 	}
 	after, err := queries.GetBillByID(db, updated.ID)
 	if err != nil {
 		t.Fatalf("GetBillByID: %v", err)
 	}
-	if after.ExtraCharge != 300 || after.TotalAmount != 5300 || after.PaidAmount != 5300 || after.Status != "PAID" {
-		t.Fatalf("expected extra=300 total=5300 paid=5300 PAID, got %+v", after)
+	if after.ExtraCharge != 30000 || after.TotalAmount != 530000 || after.PaidAmount != 530000 || after.Status != "PAID" {
+		t.Fatalf("expected extra=30000 total=530000 paid=530000 PAID, got %+v", after)
 	}
 	if after.ExtraChargeNote != "Late fee; Extended delay" {
 		t.Fatalf("unexpected merged extra_charge_note: %q", after.ExtraChargeNote)
@@ -765,14 +765,14 @@ func TestExtraChargeOptionalBatchEditAndCollect(t *testing.T) {
 	}
 
 	// Negative extra charge must be rejected.
-	if _, err := queries.RecordPaymentWithExtra(db, updated.ID, 100, "2026-11-16", "Cash", "", "", -50, ""); err == nil {
+	if _, err := queries.RecordPaymentWithExtra(db, updated.ID, 10000, "2026-11-16", "Cash", "", "", -5000, ""); err == nil {
 		t.Fatal("expected error for negative extra charge")
 	}
 }
 
 func TestDashboardUnbilledRespectsMoveInAndPrevCycle(t *testing.T) {
 	db := setupTestDB(t)
-	prop, err := queries.CreateProperty(db, "Oak Block", "", 7000)
+	prop, err := queries.CreateProperty(db, "Oak Block", "", 700000)
 	if err != nil {
 		t.Fatalf("create prop: %v", err)
 	}
@@ -782,12 +782,12 @@ func TestDashboardUnbilledRespectsMoveInAndPrevCycle(t *testing.T) {
 	curMonth := now.Format("2006-01")
 
 	// Tenant A moved in before/during prevMonth -> unbilled until prevMonth bill exists.
-	tenA, err := queries.CreateTenant(db, "Tenant A", "1111111111", "", prop.ID, 7000, prevMonth+"-01", 0, 0, true)
+	tenA, err := queries.CreateTenant(db, "Tenant A", "1111111111", "", prop.ID, 700000, prevMonth+"-01", 0, 0, true)
 	if err != nil {
 		t.Fatalf("create tenant A: %v", err)
 	}
 	// Tenant B moved in during current month -> should NOT be flagged unbilled for prevMonth.
-	if _, err := queries.CreateTenant(db, "Tenant B", "2222222222", "", prop.ID, 7000, curMonth+"-05", 0, 0, true); err != nil {
+	if _, err := queries.CreateTenant(db, "Tenant B", "2222222222", "", prop.ID, 700000, curMonth+"-05", 0, 0, true); err != nil {
 		t.Fatalf("create tenant B: %v", err)
 	}
 
@@ -799,7 +799,7 @@ func TestDashboardUnbilledRespectsMoveInAndPrevCycle(t *testing.T) {
 		t.Fatalf("expected 1 unbilled tenant for %s, got %d", prevMonth, summary.UnbilledTenants)
 	}
 
-	if _, _, err := queries.BatchCreateMonthlyBills(db, prevMonth, []database.BatchBillEntry{{TenantID: tenA.ID, Rent: 7000}}); err != nil {
+	if _, _, err := queries.BatchCreateMonthlyBills(db, prevMonth, []database.BatchBillEntry{{TenantID: tenA.ID, Rent: 700000}}); err != nil {
 		t.Fatalf("batch create prevMonth: %v", err)
 	}
 	summaryAfter, err := queries.GetDashboardSummary(db)

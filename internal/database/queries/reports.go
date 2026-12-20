@@ -16,48 +16,53 @@ func GetDashboardSummary(db *database.DB) (*database.DashboardSummary, error) {
 	prevBillingMonth := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, now.Location()).Format("2006-01")
 
 	// Total collected (all time).
-	err := db.QueryRow(`SELECT COALESCE(SUM(amount), 0) FROM payments WHERE deleted_at IS NULL`).Scan(&summary.TotalCollected)
+	var totalCollected float64
+	err := db.QueryRow(`SELECT COALESCE(SUM(amount), 0) FROM payments WHERE deleted_at IS NULL`).Scan(&totalCollected)
 	if err != nil {
 		return nil, fmt.Errorf("total collected: %w", err)
 	}
-	summary.TotalCollected = roundINR(summary.TotalCollected)
+	summary.TotalCollected = PaiseFromFloat(totalCollected)
 
 	// Collected this month.
+	var collectedThisMonth float64
 	err = db.QueryRow(`
 		SELECT COALESCE(SUM(amount), 0) FROM payments
-		WHERE deleted_at IS NULL AND substr(payment_date, 1, 7) = ?`, currentMonth).Scan(&summary.CollectedThisMonth)
+		WHERE deleted_at IS NULL AND substr(payment_date, 1, 7) = ?`, currentMonth).Scan(&collectedThisMonth)
 	if err != nil {
 		return nil, fmt.Errorf("collected this month: %w", err)
 	}
-	summary.CollectedThisMonth = roundINR(summary.CollectedThisMonth)
+	summary.CollectedThisMonth = PaiseFromFloat(collectedThisMonth)
 
 	// Total outstanding (sum of total_amount - paid_amount for non-carried unpaid bills).
+	var totalOutstanding float64
 	err = db.QueryRow(`
 		SELECT COALESCE(SUM(total_amount - paid_amount), 0)
 		FROM bills
-		WHERE deleted_at IS NULL AND carried_to_bill_id IS NULL AND total_amount > paid_amount`).Scan(&summary.TotalOutstanding)
+		WHERE deleted_at IS NULL AND carried_to_bill_id IS NULL AND total_amount > paid_amount`).Scan(&totalOutstanding)
 	if err != nil {
 		return nil, fmt.Errorf("total outstanding: %w", err)
 	}
-	summary.TotalOutstanding = roundINR(summary.TotalOutstanding)
+	summary.TotalOutstanding = PaiseFromFloat(totalOutstanding)
 
 	// Total expenses (all time).
-	err = db.QueryRow(`SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE deleted_at IS NULL`).Scan(&summary.TotalExpenses)
+	var totalExpenses float64
+	err = db.QueryRow(`SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE deleted_at IS NULL`).Scan(&totalExpenses)
 	if err != nil {
 		return nil, fmt.Errorf("total expenses: %w", err)
 	}
-	summary.TotalExpenses = roundINR(summary.TotalExpenses)
+	summary.TotalExpenses = PaiseFromFloat(totalExpenses)
 
 	// Expenses this month.
+	var expensesThisMonth float64
 	err = db.QueryRow(`
 		SELECT COALESCE(SUM(amount), 0) FROM expenses
-		WHERE deleted_at IS NULL AND substr(expense_date, 1, 7) = ?`, currentMonth).Scan(&summary.ExpensesThisMonth)
+		WHERE deleted_at IS NULL AND substr(expense_date, 1, 7) = ?`, currentMonth).Scan(&expensesThisMonth)
 	if err != nil {
 		return nil, fmt.Errorf("expenses this month: %w", err)
 	}
-	summary.ExpensesThisMonth = roundINR(summary.ExpensesThisMonth)
+	summary.ExpensesThisMonth = PaiseFromFloat(expensesThisMonth)
 
-	summary.NetIncome = roundINR(summary.TotalCollected - summary.TotalExpenses)
+	summary.NetIncome = summary.TotalCollected - summary.TotalExpenses
 
 	// Overdue bills count (non-carried, zero-paid past due date).
 	err = db.QueryRow(`
@@ -69,11 +74,12 @@ func GetDashboardSummary(db *database.DB) (*database.DashboardSummary, error) {
 	}
 
 	// Deposits held (sum of security_deposit for active tenants).
-	err = db.QueryRow(`SELECT COALESCE(SUM(security_deposit), 0) FROM tenants WHERE is_active = 1`).Scan(&summary.DepositsHeld)
+	var depositsHeld float64
+	err = db.QueryRow(`SELECT COALESCE(SUM(security_deposit), 0) FROM tenants WHERE is_active = 1`).Scan(&depositsHeld)
 	if err != nil {
 		return nil, fmt.Errorf("deposits held: %w", err)
 	}
-	summary.DepositsHeld = roundINR(summary.DepositsHeld)
+	summary.DepositsHeld = PaiseFromFloat(depositsHeld)
 
 	// Unbilled tenants: active tenants eligible for the completed billing month (matches Bills default).
 	err = db.QueryRow(`
@@ -129,13 +135,14 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 
 	for rows.Next() {
 		var item database.MonthlyBreakdownItem
-		if err := rows.Scan(&item.Month, &item.Billed, &item.Collected, &item.Expenses); err != nil {
+		var billed, collected, expenses float64
+		if err := rows.Scan(&item.Month, &billed, &collected, &expenses); err != nil {
 			return nil, err
 		}
-		item.Billed = roundINR(item.Billed)
-		item.Collected = roundINR(item.Collected)
-		item.Expenses = roundINR(item.Expenses)
-		item.Net = roundINR(item.Collected - item.Expenses)
+		item.Billed = PaiseFromFloat(billed)
+		item.Collected = PaiseFromFloat(collected)
+		item.Expenses = PaiseFromFloat(expenses)
+		item.Net = item.Collected - item.Expenses
 		rep.MonthlyBreakdown = append(rep.MonthlyBreakdown, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -154,10 +161,11 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 	defer catRows.Close()
 	for catRows.Next() {
 		var c database.CategoryTotal
-		if err := catRows.Scan(&c.Category, &c.Total); err != nil {
+		var total float64
+		if err := catRows.Scan(&c.Category, &total); err != nil {
 			return nil, err
 		}
-		c.Total = roundINR(c.Total)
+		c.Total = PaiseFromFloat(total)
 		rep.ExpenseByCategory = append(rep.ExpenseByCategory, c)
 	}
 	if err := catRows.Err(); err != nil {
@@ -176,10 +184,11 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 	defer methRows.Close()
 	for methRows.Next() {
 		var m database.MethodTotal
-		if err := methRows.Scan(&m.Method, &m.Total); err != nil {
+		var total float64
+		if err := methRows.Scan(&m.Method, &total); err != nil {
 			return nil, err
 		}
-		m.Total = roundINR(m.Total)
+		m.Total = PaiseFromFloat(total)
 		rep.CollectionByMethod = append(rep.CollectionByMethod, m)
 	}
 	if err := methRows.Err(); err != nil {
@@ -200,8 +209,7 @@ func GetReportAging(db *database.DB, limit, offset int) ([]*database.AgingEntry,
 		LEFT JOIN properties p ON t.property_id = p.id
 		WHERE b.deleted_at IS NULL
 			AND b.carried_to_bill_id IS NULL
-			AND b.total_amount > b.paid_amount
-		ORDER BY t.name ASC, b.due_date ASC`
+			AND b.total_amount > b.paid_amount`
 	if limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, limit)
@@ -210,6 +218,7 @@ func GetReportAging(db *database.DB, limit, offset int) ([]*database.AgingEntry,
 		query += ` OFFSET ?`
 		args = append(args, offset)
 	}
+	query += ` ORDER BY t.name ASC, b.due_date ASC`
 
 	rows, err := db.Query(query, args...)
 	if err != nil {
@@ -244,17 +253,18 @@ func GetReportAging(db *database.DB, limit, offset int) ([]*database.AgingEntry,
 			daysOverdue = int(todayTime.Sub(dueTime).Hours() / 24)
 		}
 
+		unpaidPaise := PaiseFromFloat(unpaid)
 		switch {
 		case daysOverdue <= 0:
-			entry.Current = roundINR(entry.Current + unpaid)
+			entry.Current += unpaidPaise
 		case daysOverdue <= 30:
-			entry.Overdue30 = roundINR(entry.Overdue30 + unpaid)
+			entry.Overdue30 += unpaidPaise
 		case daysOverdue <= 60:
-			entry.Overdue60 = roundINR(entry.Overdue60 + unpaid)
+			entry.Overdue60 += unpaidPaise
 		default:
-			entry.Overdue90 = roundINR(entry.Overdue90 + unpaid)
+			entry.Overdue90 += unpaidPaise
 		}
-		entry.TotalOutstanding = roundINR(entry.TotalOutstanding + unpaid)
+		entry.TotalOutstanding += unpaidPaise
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

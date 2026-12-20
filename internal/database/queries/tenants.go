@@ -3,7 +3,6 @@ package queries
 import (
 	"database/sql"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 
@@ -18,7 +17,7 @@ const tenantSelectCols = `
 	t.is_active, t.created_at`
 
 // CreateTenant inserts a new tenant.
-func CreateTenant(db *database.DB, name, phone, email string, propertyID int64, rent float64, moveInDate string, securityDeposit, openingArrear float64, isActive bool) (*database.Tenant, error) {
+func CreateTenant(db *database.DB, name, phone, email string, propertyID int64, rent int64, moveInDate string, securityDeposit, openingArrear int64, isActive bool) (*database.Tenant, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("tenant name is required")
@@ -37,8 +36,8 @@ func CreateTenant(db *database.DB, name, phone, email string, propertyID int64, 
 		INSERT INTO tenants (name, phone, email, property_id, rent, move_in_date,
 			security_deposit, opening_arrear, is_active, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		name, strings.TrimSpace(phone), strings.TrimSpace(email), propIDVal, rent,
-		strings.TrimSpace(moveInDate), securityDeposit, openingArrear, boolToInt(isActive), now,
+		name, strings.TrimSpace(phone), strings.TrimSpace(email), propIDVal, FloatFromPaise(rent),
+		strings.TrimSpace(moveInDate), FloatFromPaise(securityDeposit), FloatFromPaise(openingArrear), boolToInt(isActive), now,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("insert tenant: %w", err)
@@ -53,7 +52,7 @@ func CreateTenant(db *database.DB, name, phone, email string, propertyID int64, 
 }
 
 // UpdateTenantUtilities updates a tenant's EB and water billing defaults.
-func UpdateTenantUtilities(db *database.DB, id int64, ebRate, ebLast float64, waterMode string, waterFixed, waterRate, waterLast float64) (*database.Tenant, error) {
+func UpdateTenantUtilities(db *database.DB, id int64, ebRate int64, ebLast float64, waterMode string, waterFixed int64, waterRate int64, waterLast float64) (*database.Tenant, error) {
 	if ebRate < 0 || ebLast < 0 || waterFixed < 0 || waterRate < 0 || waterLast < 0 {
 		return nil, fmt.Errorf("utility rates and readings cannot be negative")
 	}
@@ -69,7 +68,7 @@ func UpdateTenantUtilities(db *database.DB, id int64, ebRate, ebLast float64, wa
 		UPDATE tenants
 		SET eb_rate = ?, eb_last_reading = ?, water_mode = ?, water_fixed = ?, water_rate = ?, water_last_reading = ?
 		WHERE id = ?`,
-		ebRate, ebLast, wm, waterFixed, waterRate, waterLast, id,
+		FloatFromPaise(ebRate), ebLast, wm, FloatFromPaise(waterFixed), FloatFromPaise(waterRate), waterLast, id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("update tenant utilities: %w", err)
@@ -100,11 +99,11 @@ func UpdateTenantPaymentInfo(db *database.DB, id int64, upi, bankName, accountNo
 }
 
 // UpdateTenantMaintenance updates the recurring monthly maintenance charge for a tenant.
-func UpdateTenantMaintenance(db *database.DB, id int64, maintenanceCharge float64) (*database.Tenant, error) {
+func UpdateTenantMaintenance(db *database.DB, id int64, maintenanceCharge int64) (*database.Tenant, error) {
 	if maintenanceCharge < 0 {
 		return nil, fmt.Errorf("maintenance charge cannot be negative")
 	}
-	res, err := db.Exec(`UPDATE tenants SET maintenance_charge = ? WHERE id = ?`, math.Round(maintenanceCharge*100)/100, id)
+	res, err := db.Exec(`UPDATE tenants SET maintenance_charge = ? WHERE id = ?`, FloatFromPaise(maintenanceCharge), id)
 	if err != nil {
 		return nil, fmt.Errorf("update tenant maintenance charge: %w", err)
 	}
@@ -178,7 +177,7 @@ func GetTenantByID(db *database.DB, id int64) (*database.Tenant, error) {
 }
 
 // UpdateTenant updates tenant fields.
-func UpdateTenant(db *database.DB, id int64, name, phone, email string, propertyID int64, rent float64, moveInDate string, securityDeposit, openingArrear float64, isActive bool) (*database.Tenant, error) {
+func UpdateTenant(db *database.DB, id int64, name, phone, email string, propertyID int64, rent int64, moveInDate string, securityDeposit, openingArrear int64, isActive bool) (*database.Tenant, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("tenant name is required")
@@ -197,8 +196,8 @@ func UpdateTenant(db *database.DB, id int64, name, phone, email string, property
 		SET name = ?, phone = ?, email = ?, property_id = ?, rent = ?,
 			move_in_date = ?, security_deposit = ?, opening_arrear = ?, is_active = ?
 		WHERE id = ?`,
-		name, strings.TrimSpace(phone), strings.TrimSpace(email), propIDVal, rent,
-		strings.TrimSpace(moveInDate), securityDeposit, openingArrear, boolToInt(isActive), id,
+		name, strings.TrimSpace(phone), strings.TrimSpace(email), propIDVal, FloatFromPaise(rent),
+		strings.TrimSpace(moveInDate), FloatFromPaise(securityDeposit), FloatFromPaise(openingArrear), boolToInt(isActive), id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("update tenant: %w", err)
@@ -270,7 +269,7 @@ func GetTenantLedger(db *database.DB, tenantID int64) (*database.TenantLedger, e
 	type rawEntry struct {
 		sortOrder int
 		entry     database.LedgerEntry
-		delta     float64
+		delta     int64
 	}
 	var rawEntries []rawEntry
 
@@ -381,9 +380,9 @@ func GetTenantLedger(db *database.DB, tenantID int64) (*database.TenantLedger, e
 	})
 
 	entries := make([]database.LedgerEntry, 0, len(rawEntries))
-	runningBalance := 0.0
+	var runningBalance int64
 	for _, item := range rawEntries {
-		runningBalance = math.Round((runningBalance+item.delta)*100) / 100
+		runningBalance += item.delta
 		item.entry.Balance = runningBalance
 		entries = append(entries, item.entry)
 	}
@@ -430,19 +429,19 @@ func scanTenant(rows *sql.Rows) (*database.Tenant, error) {
 	t.Phone = phone.String
 	t.Email = email.String
 	t.PropertyID = propID.Int64
-	t.Rent = rent.Float64
-	t.MaintenanceCharge = maint.Float64
+	t.Rent = PaiseFromFloat(rent.Float64)
+	t.MaintenanceCharge = PaiseFromFloat(maint.Float64)
 	t.MoveInDate = moveInDate.String
-	t.SecurityDeposit = secDep.Float64
-	t.OpeningArrear = openArrear.Float64
-	t.EBRate = ebRate.Float64
+	t.SecurityDeposit = PaiseFromFloat(secDep.Float64)
+	t.OpeningArrear = PaiseFromFloat(openArrear.Float64)
+	t.EBRate = PaiseFromFloat(ebRate.Float64)
 	t.EBLastReading = ebLast.Float64
 	t.WaterMode = waterMode.String
 	if t.WaterMode == "" {
 		t.WaterMode = "fixed"
 	}
-	t.WaterFixed = waterFixed.Float64
-	t.WaterRate = waterRate.Float64
+	t.WaterFixed = PaiseFromFloat(waterFixed.Float64)
+	t.WaterRate = PaiseFromFloat(waterRate.Float64)
 	t.WaterLastReading = waterLast.Float64
 	t.PaymentUPI = payUPI.String
 	t.PaymentBankName = payBank.String
@@ -472,19 +471,19 @@ func scanTenantRow(row *sql.Row) (*database.Tenant, error) {
 	t.Phone = phone.String
 	t.Email = email.String
 	t.PropertyID = propID.Int64
-	t.Rent = rent.Float64
-	t.MaintenanceCharge = maint.Float64
+	t.Rent = PaiseFromFloat(rent.Float64)
+	t.MaintenanceCharge = PaiseFromFloat(maint.Float64)
 	t.MoveInDate = moveInDate.String
-	t.SecurityDeposit = secDep.Float64
-	t.OpeningArrear = openArrear.Float64
-	t.EBRate = ebRate.Float64
+	t.SecurityDeposit = PaiseFromFloat(secDep.Float64)
+	t.OpeningArrear = PaiseFromFloat(openArrear.Float64)
+	t.EBRate = PaiseFromFloat(ebRate.Float64)
 	t.EBLastReading = ebLast.Float64
 	t.WaterMode = waterMode.String
 	if t.WaterMode == "" {
 		t.WaterMode = "fixed"
 	}
-	t.WaterFixed = waterFixed.Float64
-	t.WaterRate = waterRate.Float64
+	t.WaterFixed = PaiseFromFloat(waterFixed.Float64)
+	t.WaterRate = PaiseFromFloat(waterRate.Float64)
 	t.WaterLastReading = waterLast.Float64
 	t.PaymentUPI = payUPI.String
 	t.PaymentBankName = payBank.String

@@ -361,9 +361,9 @@ func (s *Server) handleProperties(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			Name        string  `json:"name"`
-			Address     string  `json:"address"`
-			DefaultRent float64 `json:"default_rent"`
+			Name        string `json:"name"`
+			Address     string `json:"address"`
+			DefaultRent int64  `json:"default_rent"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
@@ -402,9 +402,9 @@ func (s *Server) handlePropertyDetail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			Name        string  `json:"name"`
-			Address     string  `json:"address"`
-			DefaultRent float64 `json:"default_rent"`
+			Name        string `json:"name"`
+			Address     string `json:"address"`
+			DefaultRent int64  `json:"default_rent"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
@@ -487,16 +487,16 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 			Phone             string  `json:"phone"`
 			Email             string  `json:"email"`
 			PropertyID        int64   `json:"property_id"`
-			Rent              float64 `json:"rent"`
-			MaintenanceCharge float64 `json:"maintenance_charge"`
+			Rent              int64   `json:"rent"`
+			MaintenanceCharge int64   `json:"maintenance_charge"`
 			MoveInDate        string  `json:"move_in_date"`
-			SecurityDeposit   float64 `json:"security_deposit"`
-			OpeningArrear     float64 `json:"opening_arrear"`
-			EBRate            float64 `json:"eb_rate"`
+			SecurityDeposit   int64   `json:"security_deposit"`
+			OpeningArrear     int64   `json:"opening_arrear"`
+			EBRate            int64   `json:"eb_rate"`
 			EBLastReading     float64 `json:"eb_last_reading"`
 			WaterMode         string  `json:"water_mode"`
-			WaterFixed        float64 `json:"water_fixed"`
-			WaterRate         float64 `json:"water_rate"`
+			WaterFixed        int64   `json:"water_fixed"`
+			WaterRate         int64   `json:"water_rate"`
 			WaterLastReading  float64 `json:"water_last_reading"`
 			PaymentUPI        string  `json:"payment_upi"`
 			PaymentBankName   string  `json:"payment_bank_name"`
@@ -570,16 +570,16 @@ func (s *Server) handleTenantDetail(w http.ResponseWriter, r *http.Request) {
 			Phone             string  `json:"phone"`
 			Email             string  `json:"email"`
 			PropertyID        int64   `json:"property_id"`
-			Rent              float64 `json:"rent"`
-			MaintenanceCharge float64 `json:"maintenance_charge"`
+			Rent              int64   `json:"rent"`
+			MaintenanceCharge int64   `json:"maintenance_charge"`
 			MoveInDate        string  `json:"move_in_date"`
-			SecurityDeposit   float64 `json:"security_deposit"`
-			OpeningArrear     float64 `json:"opening_arrear"`
-			EBRate            float64 `json:"eb_rate"`
+			SecurityDeposit   int64   `json:"security_deposit"`
+			OpeningArrear     int64   `json:"opening_arrear"`
+			EBRate            int64   `json:"eb_rate"`
 			EBLastReading     float64 `json:"eb_last_reading"`
 			WaterMode         string  `json:"water_mode"`
-			WaterFixed        float64 `json:"water_fixed"`
-			WaterRate         float64 `json:"water_rate"`
+			WaterFixed        int64   `json:"water_fixed"`
+			WaterRate         int64   `json:"water_rate"`
 			WaterLastReading  float64 `json:"water_last_reading"`
 			PaymentUPI        string  `json:"payment_upi"`
 			PaymentBankName   string  `json:"payment_bank_name"`
@@ -683,15 +683,15 @@ func (s *Server) handleBills(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			TenantID        int64   `json:"tenant_id"`
-			PropertyID      int64   `json:"property_id"`
-			BillingMonth    string  `json:"billing_month"`
-			IssueDate       string  `json:"issue_date"`
-			DueDate         string  `json:"due_date"`
-			Rent            float64 `json:"rent"`
-			PreviousBalance float64 `json:"previous_balance"`
-			DiscountAmount  float64 `json:"discount_amount"`
-			Notes           string  `json:"notes"`
+			TenantID        int64  `json:"tenant_id"`
+			PropertyID      int64  `json:"property_id"`
+			BillingMonth    string `json:"billing_month"`
+			IssueDate       string `json:"issue_date"`
+			DueDate         string `json:"due_date"`
+			Rent            int64  `json:"rent"`
+			PreviousBalance int64  `json:"previous_balance"`
+			DiscountAmount  int64  `json:"discount_amount"`
+			Notes           string `json:"notes"`
 			database.UtilityCharges
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
@@ -762,15 +762,15 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		rent := existing.Rent
 		if req.Rent.set {
-			rent = req.Rent.val
+			rent = queries.PaiseFromFloat(req.Rent.val)
 		}
 		prev := existing.PreviousBalance
 		if req.PreviousBalance.set {
-			prev = req.PreviousBalance.val
+			prev = queries.PaiseFromFloat(req.PreviousBalance.val)
 		}
 		disc := existing.DiscountAmount
 		if req.DiscountAmount.set {
-			disc = req.DiscountAmount.val
+			disc = queries.PaiseFromFloat(req.DiscountAmount.val)
 		}
 		dueDate := existing.DueDate
 		if strings.TrimSpace(req.DueDate) != "" {
@@ -793,7 +793,7 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 			ExtraChargeNote:   existing.ExtraChargeNote,
 		}
 		if req.MaintenanceCharge.set {
-			util.MaintenanceCharge = req.MaintenanceCharge.val
+			util.MaintenanceCharge = queries.PaiseFromFloat(req.MaintenanceCharge.val)
 		}
 		if req.EBPrevReading.set {
 			util.EBPrevReading = req.EBPrevReading.val
@@ -805,10 +805,10 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 			util.EBUnits = req.EBUnits.val
 		}
 		if req.EBRate.set {
-			util.EBRate = req.EBRate.val
+			util.EBRate = queries.PaiseFromFloat(req.EBRate.val)
 		}
 		if req.EBAmount.set {
-			util.EBAmount = req.EBAmount.val
+			util.EBAmount = queries.PaiseFromFloat(req.EBAmount.val)
 		}
 		if strings.TrimSpace(req.WaterMode) != "" {
 			util.WaterMode = req.WaterMode
@@ -823,13 +823,13 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 			util.WaterUnits = req.WaterUnits.val
 		}
 		if req.WaterRate.set {
-			util.WaterRate = req.WaterRate.val
+			util.WaterRate = queries.PaiseFromFloat(req.WaterRate.val)
 		}
 		if req.WaterAmount.set {
-			util.WaterAmount = req.WaterAmount.val
+			util.WaterAmount = queries.PaiseFromFloat(req.WaterAmount.val)
 		}
 		if req.ExtraCharge.set {
-			util.ExtraCharge = req.ExtraCharge.val
+			util.ExtraCharge = queries.PaiseFromFloat(req.ExtraCharge.val)
 		}
 		if req.ExtraChargeNote != nil {
 			util.ExtraChargeNote = *req.ExtraChargeNote
@@ -931,13 +931,13 @@ func (s *Server) handleBillPayments(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			Amount          float64 `json:"amount"`
-			PaymentDate     string  `json:"payment_date"`
-			PaymentMethod   string  `json:"payment_method"`
-			ReferenceNo     string  `json:"reference_no"`
-			Notes           string  `json:"notes"`
-			ExtraCharge     float64 `json:"extra_charge"`
-			ExtraChargeNote string  `json:"extra_charge_note"`
+			Amount          int64  `json:"amount"`
+			PaymentDate     string `json:"payment_date"`
+			PaymentMethod   string `json:"payment_method"`
+			ReferenceNo     string `json:"reference_no"`
+			Notes           string `json:"notes"`
+			ExtraCharge     int64  `json:"extra_charge"`
+			ExtraChargeNote string `json:"extra_charge_note"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
@@ -1006,12 +1006,12 @@ func (s *Server) handleBillPrint(w http.ResponseWriter, r *http.Request) {
 		printerWidth = 80
 	}
 
-	var paymentSum float64
+	var paymentSum int64
 	var receiptPayments []printer.ReceiptPayment
 	for _, p := range payments {
 		paymentSum += p.Amount
 		receiptPayments = append(receiptPayments, printer.ReceiptPayment{
-			Amount:        p.Amount,
+			Amount:        queries.FloatFromPaise(p.Amount),
 			PaymentDate:   p.PaymentDate,
 			PaymentMethod: p.PaymentMethod,
 			ReferenceNo:   p.ReferenceNo,
@@ -1032,25 +1032,25 @@ func (s *Server) handleBillPrint(w http.ResponseWriter, r *http.Request) {
 		BillingMonth:        bill.BillingMonth,
 		IssueDate:           bill.IssueDate,
 		DueDate:             bill.DueDate,
-		Rent:                bill.Rent,
-		MaintenanceCharge:   bill.MaintenanceCharge,
+		Rent:                queries.FloatFromPaise(bill.Rent),
+		MaintenanceCharge:   queries.FloatFromPaise(bill.MaintenanceCharge),
 		EBPrevReading:       bill.EBPrevReading,
 		EBCurrReading:       bill.EBCurrReading,
 		EBUnits:             bill.EBUnits,
-		EBRate:              bill.EBRate,
-		EBAmount:            bill.EBAmount,
+		EBRate:              queries.FloatFromPaise(bill.EBRate),
+		EBAmount:            queries.FloatFromPaise(bill.EBAmount),
 		WaterMode:           bill.WaterMode,
 		WaterPrevReading:    bill.WaterPrevReading,
 		WaterCurrReading:    bill.WaterCurrReading,
 		WaterUnits:          bill.WaterUnits,
-		WaterRate:           bill.WaterRate,
-		WaterAmount:         bill.WaterAmount,
-		ExtraCharge:         bill.ExtraCharge,
+		WaterRate:           queries.FloatFromPaise(bill.WaterRate),
+		WaterAmount:         queries.FloatFromPaise(bill.WaterAmount),
+		ExtraCharge:         queries.FloatFromPaise(bill.ExtraCharge),
 		ExtraChargeNote:     bill.ExtraChargeNote,
-		PreviousBalance:     bill.PreviousBalance,
-		DiscountAmount:      bill.DiscountAmount,
-		TotalAmount:         bill.TotalAmount,
-		PaidAmount:          paidAmount,
+		PreviousBalance:     queries.FloatFromPaise(bill.PreviousBalance),
+		DiscountAmount:      queries.FloatFromPaise(bill.DiscountAmount),
+		TotalAmount:         queries.FloatFromPaise(bill.TotalAmount),
+		PaidAmount:          queries.FloatFromPaise(paidAmount),
 		Status:              bill.Status,
 		CarriedToBillID:     bill.CarriedToBillID,
 		CarriedToBillNumber: bill.CarriedToBillNumber,
@@ -1117,14 +1117,14 @@ func (s *Server) handlePayments(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			BillID          int64   `json:"bill_id"`
-			Amount          float64 `json:"amount"`
-			PaymentDate     string  `json:"payment_date"`
-			PaymentMethod   string  `json:"payment_method"`
-			ReferenceNo     string  `json:"reference_no"`
-			Notes           string  `json:"notes"`
-			ExtraCharge     float64 `json:"extra_charge"`
-			ExtraChargeNote string  `json:"extra_charge_note"`
+			BillID          int64  `json:"bill_id"`
+			Amount          int64  `json:"amount"`
+			PaymentDate     string `json:"payment_date"`
+			PaymentMethod   string `json:"payment_method"`
+			ReferenceNo     string `json:"reference_no"`
+			Notes           string `json:"notes"`
+			ExtraCharge     int64  `json:"extra_charge"`
+			ExtraChargeNote string `json:"extra_charge_note"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
@@ -1163,11 +1163,11 @@ func (s *Server) handlePaymentDetail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			Amount        float64 `json:"amount"`
-			PaymentDate   string  `json:"payment_date"`
-			PaymentMethod string  `json:"payment_method"`
-			ReferenceNo   string  `json:"reference_no"`
-			Notes         string  `json:"notes"`
+			Amount        int64  `json:"amount"`
+			PaymentDate   string `json:"payment_date"`
+			PaymentMethod string `json:"payment_method"`
+			ReferenceNo   string `json:"reference_no"`
+			Notes         string `json:"notes"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
@@ -1217,14 +1217,14 @@ func (s *Server) handleExpenses(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			PropertyID    *int64  `json:"property_id"`
-			Title         string  `json:"title"`
-			Category      string  `json:"category"`
-			Amount        float64 `json:"amount"`
-			ExpenseDate   string  `json:"expense_date"`
-			PaidTo        string  `json:"paid_to"`
-			PaymentMethod string  `json:"payment_method"`
-			Notes         string  `json:"notes"`
+			PropertyID    *int64 `json:"property_id"`
+			Title         string `json:"title"`
+			Category      string `json:"category"`
+			Amount        int64  `json:"amount"`
+			ExpenseDate   string `json:"expense_date"`
+			PaidTo        string `json:"paid_to"`
+			PaymentMethod string `json:"payment_method"`
+			Notes         string `json:"notes"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
@@ -1263,14 +1263,14 @@ func (s *Server) handleExpenseDetail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			PropertyID    *int64  `json:"property_id"`
-			Title         string  `json:"title"`
-			Category      string  `json:"category"`
-			Amount        float64 `json:"amount"`
-			ExpenseDate   string  `json:"expense_date"`
-			PaidTo        string  `json:"paid_to"`
-			PaymentMethod string  `json:"payment_method"`
-			Notes         string  `json:"notes"`
+			PropertyID    *int64 `json:"property_id"`
+			Title         string `json:"title"`
+			Category      string `json:"category"`
+			Amount        int64  `json:"amount"`
+			ExpenseDate   string `json:"expense_date"`
+			PaidTo        string `json:"paid_to"`
+			PaymentMethod string `json:"payment_method"`
+			Notes         string `json:"notes"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
@@ -1324,12 +1324,12 @@ func (s *Server) handleCreditNotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			TenantID   int64   `json:"tenant_id"`
-			PropertyID int64   `json:"property_id"`
-			BillID     *int64  `json:"bill_id"`
-			Amount     float64 `json:"amount"`
-			Reason     string  `json:"reason"`
-			IssueDate  string  `json:"issue_date"`
+			TenantID   int64  `json:"tenant_id"`
+			PropertyID int64  `json:"property_id"`
+			BillID     *int64 `json:"bill_id"`
+			Amount     int64  `json:"amount"`
+			Reason     string `json:"reason"`
+			IssueDate  string `json:"issue_date"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")
@@ -1368,10 +1368,10 @@ func (s *Server) handleCreditNoteDetail(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		var req struct {
-			Amount    float64 `json:"amount"`
-			Reason    string  `json:"reason"`
-			IssueDate string  `json:"issue_date"`
-			Status    string  `json:"status"`
+			Amount    int64  `json:"amount"`
+			Reason    string `json:"reason"`
+			IssueDate string `json:"issue_date"`
+			Status    string `json:"status"`
 		}
 		if err := json.Unmarshal(body, &req); err != nil {
 			sendError(w, http.StatusBadRequest, "invalid json")

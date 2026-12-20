@@ -9,7 +9,7 @@ import (
 )
 
 // CreateExpense inserts a new expense.
-func CreateExpense(db *database.DB, propertyID *int64, title, category string, amount float64, expenseDate, paidTo, paymentMethod, notes string) (*database.Expense, error) {
+func CreateExpense(db *database.DB, propertyID *int64, title, category string, amount int64, expenseDate, paidTo, paymentMethod, notes string) (*database.Expense, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return nil, fmt.Errorf("expense title is required")
@@ -36,7 +36,7 @@ func CreateExpense(db *database.DB, propertyID *int64, title, category string, a
 	result, err := db.Exec(`
 		INSERT INTO expenses (property_id, title, category, amount, expense_date, paid_to, payment_method, notes, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		propIDVal, title, strings.TrimSpace(category), amount, strings.TrimSpace(expenseDate),
+		propIDVal, title, strings.TrimSpace(category), FloatFromPaise(amount), strings.TrimSpace(expenseDate),
 		strings.TrimSpace(paidTo), strings.TrimSpace(paymentMethod), strings.TrimSpace(notes), now,
 	)
 	if err != nil {
@@ -130,7 +130,7 @@ func GetExpenseByID(db *database.DB, id int64) (*database.Expense, error) {
 }
 
 // UpdateExpense updates expense fields.
-func UpdateExpense(db *database.DB, id int64, propertyID *int64, title, category string, amount float64, expenseDate, paidTo, paymentMethod, notes string) (*database.Expense, error) {
+func UpdateExpense(db *database.DB, id int64, propertyID *int64, title, category string, amount int64, expenseDate, paidTo, paymentMethod, notes string) (*database.Expense, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return nil, fmt.Errorf("expense title is required")
@@ -154,7 +154,7 @@ func UpdateExpense(db *database.DB, id int64, propertyID *int64, title, category
 		UPDATE expenses SET property_id = ?, title = ?, category = ?, amount = ?, expense_date = ?,
 			paid_to = ?, payment_method = ?, notes = ?
 		WHERE id = ? AND deleted_at IS NULL`,
-		propIDVal, title, strings.TrimSpace(category), amount, strings.TrimSpace(expenseDate),
+		propIDVal, title, strings.TrimSpace(category), FloatFromPaise(amount), strings.TrimSpace(expenseDate),
 		strings.TrimSpace(paidTo), strings.TrimSpace(paymentMethod), strings.TrimSpace(notes), id,
 	)
 	if err != nil {
@@ -184,14 +184,16 @@ func DeleteExpense(db *database.DB, id int64) error {
 func scanExpense(rows *sql.Rows) (*database.Expense, error) {
 	var e database.Expense
 	var propertyID sql.NullInt64
+	var amount float64
 	var paidTo, paymentMethod, notes, deletedAt sql.NullString
 	err := rows.Scan(
-		&e.ID, &propertyID, &e.PropertyName, &e.Title, &e.Category, &e.Amount, &e.ExpenseDate,
+		&e.ID, &propertyID, &e.PropertyName, &e.Title, &e.Category, &amount, &e.ExpenseDate,
 		&paidTo, &paymentMethod, &notes, &e.CreatedAt, &deletedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	e.Amount = PaiseFromFloat(amount)
 	if propertyID.Valid {
 		v := propertyID.Int64
 		e.PropertyID = &v
@@ -208,14 +210,16 @@ func scanExpense(rows *sql.Rows) (*database.Expense, error) {
 func scanExpenseRow(row *sql.Row) (*database.Expense, error) {
 	var e database.Expense
 	var propertyID sql.NullInt64
+	var amount float64
 	var paidTo, paymentMethod, notes, deletedAt sql.NullString
 	err := row.Scan(
-		&e.ID, &propertyID, &e.PropertyName, &e.Title, &e.Category, &e.Amount, &e.ExpenseDate,
+		&e.ID, &propertyID, &e.PropertyName, &e.Title, &e.Category, &amount, &e.ExpenseDate,
 		&paidTo, &paymentMethod, &notes, &e.CreatedAt, &deletedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	e.Amount = PaiseFromFloat(amount)
 	if propertyID.Valid {
 		v := propertyID.Int64
 		e.PropertyID = &v
