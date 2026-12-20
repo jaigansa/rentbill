@@ -57,7 +57,7 @@ var AppCreditNotes = window.AppCreditNotes = (() => {
       document.getElementById('cn-modal-title').textContent = 'Edit Credit Note ' + cn.credit_number;
       sel.value = cn.tenant_id;
       sel.disabled = true;
-      document.getElementById('cn-amount').value = cn.amount;
+      document.getElementById('cn-amount').value = API.paiseToRupees(cn.amount);
       document.getElementById('cn-date').value = (cn.issue_date || '').slice(0, 10);
       document.getElementById('cn-reason').value = cn.reason || '';
       document.getElementById('cn-status').value = cn.status || 'ACTIVE';
@@ -80,7 +80,7 @@ var AppCreditNotes = window.AppCreditNotes = (() => {
   async function saveNote() {
     const id = document.getElementById('cn-edit-id').value;
     const tenant_id = parseInt(document.getElementById('cn-tenant').value) || 0;
-    const amount = parseFloat(document.getElementById('cn-amount').value);
+    const amount = API.rupeesToPaise(document.getElementById('cn-amount').value);
     const issue_date = document.getElementById('cn-date').value;
     const reason = document.getElementById('cn-reason').value.trim();
     const status = document.getElementById('cn-status').value;

@@ -88,6 +88,11 @@ var API = window.API = (() => {
   const updateTenant = (id, data) => fetchWithAuth(`/api/tenants/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   const deleteTenant = (id) => fetchWithAuth(`/api/tenants/${id}`, { method: 'DELETE' });
   const getTenantLedger = (id) => fetchWithAuth(`/api/tenants/${id}/ledger`);
+  const getVacatePreview = (id, vacateDate = '') => {
+    const qs = vacateDate ? `?vacate_date=${encodeURIComponent(vacateDate)}` : '';
+    return fetchWithAuth(`/api/tenants/${id}/vacate/preview${qs}`);
+  };
+  const vacateTenant = (id, data) => fetchWithAuth(`/api/tenants/${id}/vacate`, { method: 'POST', body: JSON.stringify(data) });
 
   // ── Bills ──
   // ── Bills ──
@@ -141,22 +146,31 @@ var API = window.API = (() => {
   const backupExportBlob = () => fetchBlobWithAuth('/api/backup/export');
   const backupRestore = (data) => fetchWithAuth('/api/backup/restore', { method: 'POST', body: JSON.stringify(data) });
 
-  function formatINR(amount) {
+  // Convert between backend integer paise and UI rupee numbers.
+  const paiseToRupees = (paise) => Math.round(Number(paise) || 0) / 100;
+  const rupeesToPaise = (rupees) => Math.round((Number(rupees) || 0) * 100);
+
+  function formatRupees(rupees) {
+    const v = Math.round((Number(rupees) || 0) * 100) / 100;
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    }).format(Number(amount || 0));
+    }).format(v === 0 ? 0 : v);
   }
 
-  // Amount in words (Indian numbering: lakh, crore), e.g. 5000 -> "Five Thousand Rupees Only".
-  function amountInWords(amount) {
-    const v = Math.round((Number(amount || 0)) * 100) / 100;
-    const s = v.toFixed(2);
-    const [intPart, decPart] = s.split('.');
-    const rupees = parseInt(intPart, 10) || 0;
-    const paise = parseInt(decPart, 10) || 0;
+  // formatINR formats an integer paise amount from the API as INR currency.
+  function formatINR(paise) {
+    return formatRupees(paiseToRupees(paise));
+  }
+
+  // Amount in words (Indian numbering: lakh, crore) from integer paise,
+  // e.g. 500000 -> "Five Thousand Rupees Only". Negatives use absolute value.
+  function amountInWords(paiseAmount) {
+    const v = Math.abs(Math.round(Number(paiseAmount) || 0));
+    const rupees = Math.floor(v / 100);
+    const paise = v % 100;
 
     const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
     const teens = ['Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -218,6 +232,7 @@ var API = window.API = (() => {
     authStatus, authVerify, authSetPIN, authDisablePIN, authLogout,
     getProperties, createProperty, updateProperty, deleteProperty,
     getTenants, createTenant, getTenant, updateTenant, deleteTenant, getTenantLedger,
+    getVacatePreview, vacateTenant,
     getBills, createBill, getBill, updateBill, deleteBill, sendBill,
     getBatchPreview, batchCreateBills, getBillPayments, recordPayment, printBill,
     getPayments, updatePayment, deletePayment,
@@ -225,6 +240,9 @@ var API = window.API = (() => {
     getCreditNotes, createCreditNote, updateCreditNote, deleteCreditNote,
     getDashboard, getReportSummary, getReportAging,
     getSettings, setSetting, testPrinter, backupExportBlob, backupRestore,
+    paiseToRupees,
+    rupeesToPaise,
+    formatRupees,
     formatINR,
     amountInWords,
   };

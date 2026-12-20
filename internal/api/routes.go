@@ -35,6 +35,8 @@ func RegisterRoutes(s *Server, mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/tenants/{id}", AuthMiddleware(s.handleTenantDetail, s))
 	mux.HandleFunc("GET /api/tenants/{id}/bills", AuthMiddleware(s.handleTenantBills, s))
 	mux.HandleFunc("GET /api/tenants/{id}/ledger", AuthMiddleware(s.handleTenantLedger, s))
+	mux.HandleFunc("GET /api/tenants/{id}/vacate/preview", AuthMiddleware(s.handleTenantVacatePreview, s))
+	mux.HandleFunc("POST /api/tenants/{id}/vacate", AuthMiddleware(s.handleTenantVacate, s))
 
 	mux.HandleFunc("GET /api/bills", AuthMiddleware(s.handleBills, s))
 	mux.HandleFunc("POST /api/bills", AuthMiddleware(s.handleBills, s))

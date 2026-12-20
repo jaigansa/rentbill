@@ -73,9 +73,9 @@ func GetDashboardSummary(db *database.DB) (*database.DashboardSummary, error) {
 		return nil, fmt.Errorf("overdue count: %w", err)
 	}
 
-	// Deposits held (sum of security_deposit for active tenants).
+	// Deposits held (sum of security_deposit for active, non-vacated tenants).
 	var depositsHeld float64
-	err = db.QueryRow(`SELECT COALESCE(SUM(security_deposit), 0) FROM tenants WHERE is_active = 1`).Scan(&depositsHeld)
+	err = db.QueryRow(`SELECT COALESCE(SUM(security_deposit), 0) FROM tenants WHERE is_active = 1 AND COALESCE(move_out_date, '') = ''`).Scan(&depositsHeld)
 	if err != nil {
 		return nil, fmt.Errorf("deposits held: %w", err)
 	}
@@ -86,10 +86,11 @@ func GetDashboardSummary(db *database.DB) (*database.DashboardSummary, error) {
 		SELECT COUNT(*) FROM tenants t
 		WHERE t.is_active = 1
 			AND (COALESCE(t.move_in_date, '') = '' OR substr(t.move_in_date, 1, 7) <= ?)
+			AND (COALESCE(t.move_out_date, '') = '' OR substr(t.move_out_date, 1, 7) >= ?)
 			AND NOT EXISTS (
 				SELECT 1 FROM bills b
-				WHERE b.tenant_id = t.id AND b.billing_month = ? AND b.deleted_at IS NULL
-			)`, prevBillingMonth, prevBillingMonth).Scan(&summary.UnbilledTenants)
+				WHERE b.tenant_id = t.id AND b.billing_month = ? AND COALESCE(b.bill_type, 'MONTHLY') = 'MONTHLY' AND b.deleted_at IS NULL
+			)`, prevBillingMonth, prevBillingMonth, prevBillingMonth).Scan(&summary.UnbilledTenants)
 	if err != nil {
 		return nil, fmt.Errorf("unbilled tenants: %w", err)
 	}

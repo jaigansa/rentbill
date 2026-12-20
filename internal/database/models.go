@@ -11,29 +11,31 @@ type Property struct {
 
 // Tenant represents a renter linked to a property.
 type Tenant struct {
-	ID                int64   `json:"id"`
-	Name              string  `json:"name"`
-	Phone             string  `json:"phone"`
-	Email             string  `json:"email"`
-	PropertyID        int64   `json:"property_id"`
-	PropertyName      string  `json:"property_name,omitempty"`
-	Rent              int64   `json:"rent"`               // paise
-	MaintenanceCharge int64   `json:"maintenance_charge"` // paise
-	MoveInDate        string  `json:"move_in_date"`
-	SecurityDeposit   int64   `json:"security_deposit"` // paise
-	OpeningArrear     int64   `json:"opening_arrear"`   // paise
-	EBRate            int64   `json:"eb_rate"`          // paise per unit
-	EBLastReading     float64 `json:"eb_last_reading"`
-	WaterMode         string  `json:"water_mode"`  // "fixed" or "unit"
-	WaterFixed        int64   `json:"water_fixed"` // paise
-	WaterRate         int64   `json:"water_rate"`  // paise per unit
-	WaterLastReading  float64 `json:"water_last_reading"`
-	PaymentUPI        string  `json:"payment_upi"`
-	PaymentBankName   string  `json:"payment_bank_name"`
-	PaymentAccountNo  string  `json:"payment_account_no"`
-	PaymentIFSC       string  `json:"payment_ifsc"`
-	IsActive          bool    `json:"is_active"`
-	CreatedAt         string  `json:"created_at"`
+	ID                   int64   `json:"id"`
+	Name                 string  `json:"name"`
+	Phone                string  `json:"phone"`
+	Email                string  `json:"email"`
+	PropertyID           int64   `json:"property_id"`
+	PropertyName         string  `json:"property_name,omitempty"`
+	Rent                 int64   `json:"rent"`               // paise
+	MaintenanceCharge    int64   `json:"maintenance_charge"` // paise
+	MoveInDate           string  `json:"move_in_date"`
+	MoveOutDate          string  `json:"move_out_date"`
+	SecurityDeposit      int64   `json:"security_deposit"` // paise
+	OpeningArrear        int64   `json:"opening_arrear"`   // paise
+	EBRate               int64   `json:"eb_rate"`          // paise per unit
+	EBLastReading        float64 `json:"eb_last_reading"`
+	WaterMode            string  `json:"water_mode"`  // "fixed" or "unit"
+	WaterFixed           int64   `json:"water_fixed"` // paise
+	WaterRate            int64   `json:"water_rate"`  // paise per unit
+	WaterLastReading     float64 `json:"water_last_reading"`
+	PaymentUPI           string  `json:"payment_upi"`
+	PaymentAccountHolder string  `json:"payment_account_holder"`
+	PaymentBankName      string  `json:"payment_bank_name"`
+	PaymentAccountNo     string  `json:"payment_account_no"`
+	PaymentIFSC          string  `json:"payment_ifsc"`
+	IsActive             bool    `json:"is_active"`
+	CreatedAt            string  `json:"created_at"`
 }
 
 // Bill represents a monthly rent bill for a tenant.
@@ -45,6 +47,8 @@ type Bill struct {
 	PropertyID          int64   `json:"property_id"`
 	PropertyName        string  `json:"property_name,omitempty"`
 	BillingMonth        string  `json:"billing_month"`
+	BillType            string  `json:"bill_type"`   // "MONTHLY" or "VACATE"
+	VacateDate          string  `json:"vacate_date"` // YYYY-MM-DD for VACATE bills
 	IssueDate           string  `json:"issue_date"`
 	DueDate             string  `json:"due_date"`
 	Rent                int64   `json:"rent"`               // paise
@@ -64,6 +68,8 @@ type Bill struct {
 	ExtraChargeNote     string  `json:"extra_charge_note"`
 	PreviousBalance     int64   `json:"previous_balance"` // paise
 	DiscountAmount      int64   `json:"discount_amount"`  // paise
+	DepositAdjusted     int64   `json:"deposit_adjusted"` // paise (security deposit applied to dues)
+	DepositRefund       int64   `json:"deposit_refund"`   // paise (remaining deposit refundable)
 	TotalAmount         int64   `json:"total_amount"`     // paise
 	PaidAmount          int64   `json:"paid_amount"`      // paise
 	Status              string  `json:"status"`           // DRAFT, SENT, PARTIAL, PAID, OVERDUE, CARRIED
@@ -224,6 +230,52 @@ type AgingEntry struct {
 	Overdue60        int64  `json:"overdue_60"`        // paise, 31-60 days overdue
 	Overdue90        int64  `json:"overdue_90"`        // paise, 61+ days overdue
 	TotalOutstanding int64  `json:"total_outstanding"` // paise
+}
+
+// VacateBillPreview holds pre-calculated fields for a tenant's vacate / move-out settlement bill.
+type VacateBillPreview struct {
+	TenantID          int64   `json:"tenant_id"`
+	TenantName        string  `json:"tenant_name"`
+	PropertyID        int64   `json:"property_id"`
+	PropertyName      string  `json:"property_name"`
+	MoveInDate        string  `json:"move_in_date"`
+	VacateDate        string  `json:"vacate_date"`
+	BillingMonth      string  `json:"billing_month"`
+	DaysInMonth       int     `json:"days_in_month"`
+	DaysStayed        int     `json:"days_stayed"`
+	FullMonthlyRent   int64   `json:"full_monthly_rent"`  // paise
+	ProratedRent      int64   `json:"prorated_rent"`      // paise
+	MaintenanceCharge int64   `json:"maintenance_charge"` // paise
+	EBPrevReading     float64 `json:"eb_prev_reading"`
+	EBRate            int64   `json:"eb_rate"` // paise per unit
+	WaterMode         string  `json:"water_mode"`
+	WaterPrevReading  float64 `json:"water_prev_reading"`
+	WaterRate         int64   `json:"water_rate"`         // paise per unit
+	WaterFixed        int64   `json:"water_fixed"`        // paise
+	WaterAmount       int64   `json:"water_amount"`       // paise
+	PreviousBalance   int64   `json:"previous_balance"`   // paise
+	CreditNoteAmount  int64   `json:"credit_note_amount"` // paise
+	SecurityDeposit   int64   `json:"security_deposit"`   // paise
+	GrossDue          int64   `json:"gross_due"`          // paise (before credit/deposit)
+	DepositAdjusted   int64   `json:"deposit_adjusted"`   // paise
+	DepositRefund     int64   `json:"deposit_refund"`     // paise
+	NetPayable        int64   `json:"net_payable"`        // paise
+	HasMonthlyBill    bool    `json:"has_monthly_bill"`
+	HasVacateBill     bool    `json:"has_vacate_bill"`
+	IsActive          bool    `json:"is_active"`
+}
+
+// VacateBillRequest holds input parameters to generate a tenant vacate settlement bill.
+type VacateBillRequest struct {
+	VacateDate       string `json:"vacate_date"`   // YYYY-MM-DD
+	BillingMonth     string `json:"billing_month"` // YYYY-MM (defaults to vacate_date month)
+	DueDate          string `json:"due_date"`
+	Rent             int64  `json:"rent"` // paise (prorated or custom)
+	DiscountAmount   int64  `json:"discount_amount"`
+	ApplyDeposit     bool   `json:"apply_deposit"`     // offset tenant security deposit against dues
+	DeactivateTenant bool   `json:"deactivate_tenant"` // mark tenant is_active = 0
+	Notes            string `json:"notes"`
+	UtilityCharges
 }
 
 // CreditNote represents a credit note issued to a tenant (e.g., for deposit refund or adjustment).

@@ -677,6 +677,7 @@ tbody tr:last-child td { border-bottom: none; }
 .status-PARTIAL { background: #fef3c7; color: #92400e; }
 .status-PAID, .status-APPLIED { background: #dcfce7; color: #166534; }
 .status-CARRIED { background: #e0e7ff; color: #3730a3; }
+.status-VACATE { background: #fef3c7; color: #92400e; }
 .status-OVERDUE, .status-VOID { background: #fee2e2; color: #991b1b; }
 .status-ACTIVE { background: #dbeafe; color: #1d4ed8; }
 
@@ -844,6 +845,7 @@ tbody tr.row-actions-open .row-action-strip {
 .action-menu-item.tone-ledger { background: #2563eb; }
 .action-menu-item.tone-share { background: #6366f1; }
 .action-menu-item.tone-print { background: #334155; }
+.action-menu-item.tone-vacate { background: #d97706; }
 .action-menu-item.danger,
 .action-menu-item.tone-danger { background: #dc2626; }
 
@@ -940,6 +942,311 @@ tbody tr.row-actions-open .row-action-strip {
 }
 
 .invoice-meta { font-size: 0.85rem; color: var(--text-muted); }
+.form-input.is-invalid {
+  border-color: var(--danger);
+  background: #fef2f2;
+}
+
+.vacate-summary-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.vac-section-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin: 1rem 0 0.55rem;
+}
+
+.vac-step-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.68rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vac-rent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+}
+
+.vac-chip {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0.16rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.vac-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.vac-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.vac-utility-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.vac-utility-card {
+  padding: 0.8rem 0.9rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.vac-utility-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  margin-bottom: 0.6rem;
+}
+
+.vac-utility-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+
+.vac-utility-fields .form-group {
+  margin-bottom: 0;
+}
+
+.vac-utility-fields .vac-span-2 {
+  grid-column: 1 / -1;
+}
+
+.vac-formula-line {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px dashed var(--border);
+  line-height: 1.4;
+}
+
+.vac-hint-warn {
+  font-size: 0.73rem;
+  color: #b45309;
+  margin-top: 0.2rem;
+}
+
+.vac-banner-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  margin-bottom: 0.65rem;
+}
+
+.vac-banner-meta strong {
+  color: var(--text);
+}
+
+.vac-sticky-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--card);
+  z-index: 5;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.vac-footer-pill {
+  font-size: 0.86rem;
+  font-weight: 700;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.vac-footer-pill.is-refund,
+.vac-footer-pill.is-settled {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.vac-footer-pill.is-due {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.vac-footer-actions {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+@media (max-width: 720px) {
+  .vac-utility-grid {
+    grid-template-columns: 1fr;
+  }
+  .vac-sticky-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .vac-footer-actions {
+    justify-content: flex-end;
+  }
+}
+
+.pay-details-card {
+  padding: 0.95rem 1rem;
+  margin-bottom: 0.9rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.pay-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.pay-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pay-card-title-wrap svg {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pay-card-title {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.pay-card-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-top: 0.1rem;
+}
+
+.pay-optional-tag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.12rem 0.5rem;
+  flex-shrink: 0;
+}
+
+.pay-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin: 0.7rem 0 0.55rem;
+}
+
+.pay-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.pay-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.pay-grid-2 .form-group {
+  margin-bottom: 0;
+}
+
+.pay-field-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-top: 0.2rem;
+}
+
+.pay-field-hint.is-error {
+  color: var(--danger);
+}
+
+.pay-ifsc-input {
+  text-transform: uppercase;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+
+.pay-preview-strip {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.7rem;
+  background: var(--card);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.pay-preview-strip strong {
+  color: var(--text);
+}
+
+@media (max-width: 560px) {
+  .pay-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
 .invoice-row {
   display: flex;
   justify-content: space-between;

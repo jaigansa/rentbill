@@ -21,6 +21,7 @@ func TestFormatINRPlain(t *testing.T) {
 		{8000, "Rs.8,000.00"},
 		{125000.5, "Rs.1,25,000.50"},
 		{-250, "-Rs.250.00"},
+		{-0.001, "Rs.0.00"},
 	}
 	for _, tc := range cases {
 		got := printer.FormatINRPlain(tc.in)
@@ -131,6 +132,29 @@ func TestBuildReceiptContainsDetailsAndESCPOS(t *testing.T) {
 	}
 	if !strings.Contains(settledText, "Balance") || !strings.Contains(settledText, "Rs.0.00") {
 		t.Errorf("expected Balance Rs.0.00 on carried-settled receipt, got:\n%s", settledText)
+	}
+
+	vacateText := string(printer.BuildReceipt(printer.ReceiptData{
+		PropertyName:    "Sunrise Villa",
+		TenantName:      "Priya",
+		BillNumber:      "VS-202611-0001",
+		BillingMonth:    "2026-11",
+		BillType:        "VACATE",
+		VacateDate:      "2026-11-15",
+		DueDate:         "2026-11-15",
+		Rent:            5000,
+		ExtraCharge:     1500,
+		ExtraChargeNote: "Painting",
+		DepositAdjusted: 6500,
+		DepositRefund:   13500,
+		TotalAmount:     0,
+		PaidAmount:      0,
+		Status:          "PAID",
+	}, 58))
+	for _, want := range []string{"VACATE SETTLEMENT", "15 Nov 2026", "Deposit Adjusted", "-Rs.6,500.00", "Deposit Refund", "Rs.13,500.00"} {
+		if !strings.Contains(vacateText, want) {
+			t.Errorf("vacate receipt missing %q:\n%s", want, vacateText)
+		}
 	}
 }
 

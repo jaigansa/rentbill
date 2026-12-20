@@ -70,7 +70,7 @@ var AppExpenses = window.AppExpenses = (() => {
       document.getElementById('exp-title').value = e.title;
       document.getElementById('exp-property').value = e.property_id || '';
       document.getElementById('exp-category').value = e.category;
-      document.getElementById('exp-amount').value = e.amount;
+      document.getElementById('exp-amount').value = API.paiseToRupees(e.amount);
       document.getElementById('exp-date').value = (e.expense_date || '').slice(0, 10);
       document.getElementById('exp-method').value = e.payment_method || 'Cash';
       document.getElementById('exp-paidto').value = e.paid_to || '';
@@ -96,7 +96,7 @@ var AppExpenses = window.AppExpenses = (() => {
       property_id: propVal ? parseInt(propVal) : null,
       title: document.getElementById('exp-title').value.trim(),
       category: document.getElementById('exp-category').value,
-      amount: parseFloat(document.getElementById('exp-amount').value),
+      amount: API.rupeesToPaise(document.getElementById('exp-amount').value),
       expense_date: document.getElementById('exp-date').value,
       payment_method: document.getElementById('exp-method').value,
       paid_to: document.getElementById('exp-paidto').value.trim(),

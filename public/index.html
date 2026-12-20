@@ -460,30 +460,30 @@
           <div class="card">
             <div class="card-title">Landlord &amp; Billing</div>
             <div class="form-group">
-              <label class="form-label">Landlord / Property Group Name</label>
+              <label class="form-label" for="set-landlord-name">Landlord / Property Group Name</label>
               <input type="text" id="set-landlord-name" class="form-input" placeholder="e.g. Sharma Properties">
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Contact Phone</label>
+                <label class="form-label" for="set-landlord-phone">Contact Phone</label>
                 <input type="text" id="set-landlord-phone" class="form-input" placeholder="9876543210">
               </div>
               <div class="form-group">
-                <label class="form-label">UPI ID (for bill sharing)</label>
+                <label class="form-label" for="set-landlord-upi">UPI ID (for bill sharing)</label>
                 <input type="text" id="set-landlord-upi" class="form-input" placeholder="name@upi">
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label">Monthly Due Date Day (1–31)</label>
+              <label class="form-label" for="set-due-day">Monthly Due Date Day (1–31)</label>
               <input type="number" id="set-due-day" class="form-input" min="1" max="31" value="5">
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Default EB Rate (₹/unit)</label>
+                <label class="form-label" for="set-eb-rate">Default EB Rate (₹/unit)</label>
                 <input type="number" id="set-eb-rate" class="form-input" step="0.01" min="0" value="0">
               </div>
               <div class="form-group">
-                <label class="form-label">Default Water Mode</label>
+                <label class="form-label" for="set-water-mode">Default Water Mode</label>
                 <select id="set-water-mode" class="form-input">
                   <option value="fixed">Fixed Monthly</option>
                   <option value="unit">Unit-based (Meter)</option>
@@ -492,11 +492,11 @@
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Default Fixed Water (₹)</label>
+                <label class="form-label" for="set-water-fixed">Default Fixed Water (₹)</label>
                 <input type="number" id="set-water-fixed" class="form-input" step="0.01" min="0" value="0">
               </div>
               <div class="form-group">
-                <label class="form-label">Default Water Rate (₹/unit)</label>
+                <label class="form-label" for="set-water-rate">Default Water Rate (₹/unit)</label>
                 <input type="number" id="set-water-rate" class="form-input" step="0.01" min="0" value="0">
               </div>
             </div>
@@ -512,16 +512,16 @@
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Printer IP / Host</label>
+                <label class="form-label" for="set-printer-host">Printer IP / Host</label>
                 <input type="text" id="set-printer-host" class="form-input" placeholder="192.168.1.50">
               </div>
               <div class="form-group">
-                <label class="form-label">TCP Port</label>
+                <label class="form-label" for="set-printer-port">TCP Port</label>
                 <input type="number" id="set-printer-port" class="form-input" value="9100">
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label">Paper Width</label>
+              <label class="form-label" for="set-printer-width">Paper Width</label>
               <select id="set-printer-width" class="form-input">
                 <option value="58">58mm (32 chars/line)</option>
                 <option value="80">80mm (48 chars/line)</option>
@@ -541,11 +541,11 @@
             <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:1rem;">Protect RentBill with a 4-digit PIN (required for app lock and remote LAN access).</p>
             <div class="form-row">
               <div class="form-group" id="set-cur-pin-group" style="display:none;">
-                <label class="form-label">Current PIN</label>
+                <label class="form-label" for="set-cur-pin">Current PIN</label>
                 <input type="password" id="set-cur-pin" class="form-input" maxlength="4" inputmode="numeric" placeholder="••••">
               </div>
               <div class="form-group">
-                <label class="form-label">New 4-Digit PIN</label>
+                <label class="form-label" for="set-new-pin">New 4-Digit PIN</label>
                 <input type="password" id="set-new-pin" class="form-input" maxlength="4" inputmode="numeric" placeholder="4 digits">
               </div>
             </div>
@@ -562,7 +562,7 @@
             </div>
             <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.85rem;">Choose where RentBill stores its SQLite database file (for example inside a synced folder or external drive). Changes take effect immediately.</p>
             <div class="form-group">
-              <label class="form-label">Database File Path (.db)</label>
+              <label class="form-label" for="set-db-path">Database File Path (.db)</label>
               <input type="text" id="set-db-path" class="form-input" placeholder="~/.local/share/rentbill/rentbill.db">
               <div id="set-db-note" style="font-size:0.78rem;color:var(--text-muted);margin-top:0.35rem;"></div>
             </div>
@@ -603,15 +603,15 @@
       <div class="modal-body">
         <input type="hidden" id="prop-edit-id">
         <div class="form-group">
-          <label class="form-label">Property Name *</label>
+          <label class="form-label" for="prop-name">Property Name *</label>
           <input type="text" id="prop-name" class="form-input" placeholder="e.g. Green Apartments">
         </div>
         <div class="form-group">
-          <label class="form-label">Address</label>
+          <label class="form-label" for="prop-address">Address</label>
           <input type="text" id="prop-address" class="form-input" placeholder="Street, Area, City">
         </div>
         <div class="form-group">
-          <label class="form-label">Default Monthly Rent (₹)</label>
+          <label class="form-label" for="prop-rent">Default Monthly Rent (₹)</label>
           <input type="number" id="prop-rent" class="form-input" step="0.01" min="0" value="0">
         </div>
       </div>
@@ -633,101 +633,120 @@
         <input type="hidden" id="ten-edit-id">
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Full Name *</label>
+            <label class="form-label" for="ten-name">Full Name *</label>
             <input type="text" id="ten-name" class="form-input" placeholder="e.g. Ramesh Kumar">
           </div>
           <div class="form-group">
-            <label class="form-label">Property *</label>
+            <label class="form-label" for="ten-property">Property *</label>
             <select id="ten-property" class="form-input"></select>
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Phone</label>
+            <label class="form-label" for="ten-phone">Phone</label>
             <input type="text" id="ten-phone" class="form-input" placeholder="9876543210">
           </div>
           <div class="form-group">
-            <label class="form-label">Email</label>
+            <label class="form-label" for="ten-email">Email</label>
             <input type="email" id="ten-email" class="form-input" placeholder="tenant@example.com">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Monthly Rent Override (₹)</label>
+            <label class="form-label" for="ten-rent">Monthly Rent Override (₹)</label>
             <input type="number" id="ten-rent" class="form-input" step="0.01" min="0" placeholder="0 = use property default">
           </div>
           <div class="form-group">
-            <label class="form-label">Maintenance Charge (₹/month)</label>
+            <label class="form-label" for="ten-maintenance">Maintenance Charge (₹/month)</label>
             <input type="number" id="ten-maintenance" class="form-input" step="0.01" min="0" value="0" placeholder="0">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Move-In Date</label>
+            <label class="form-label" for="ten-movein">Move-In Date</label>
             <input type="date" id="ten-movein" class="form-input">
           </div>
           <div class="form-group">
-            <label class="form-label">Security Deposit (₹)</label>
+            <label class="form-label" for="ten-deposit">Security Deposit (₹)</label>
             <input type="number" id="ten-deposit" class="form-input" step="0.01" min="0" value="0">
           </div>
           <div class="form-group">
-            <label class="form-label">Opening Arrear (₹)</label>
+            <label class="form-label" for="ten-arrear">Opening Arrear (₹)</label>
             <input type="number" id="ten-arrear" class="form-input" step="0.01" min="0" value="0">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">EB Rate (₹/unit, 0 = default)</label>
+            <label class="form-label" for="ten-eb-rate">EB Rate (₹/unit, 0 = default)</label>
             <input type="number" id="ten-eb-rate" class="form-input" step="0.01" min="0" value="0">
           </div>
           <div class="form-group">
-            <label class="form-label">Last EB Meter Reading</label>
+            <label class="form-label" for="ten-eb-last">Last EB Meter Reading</label>
             <input type="number" id="ten-eb-last" class="form-input" step="0.01" min="0" value="0">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Water Billing Mode</label>
+            <label class="form-label" for="ten-water-mode">Water Billing Mode</label>
             <select id="ten-water-mode" class="form-input" onchange="AppTenants.toggleTenantWaterFields()">
               <option value="fixed">Fixed Monthly</option>
               <option value="unit">Unit-based (Meter)</option>
             </select>
           </div>
           <div class="form-group" id="ten-water-fixed-group">
-            <label class="form-label">Fixed Water Charge (₹)</label>
+            <label class="form-label" for="ten-water-fixed">Fixed Water Charge (₹)</label>
             <input type="number" id="ten-water-fixed" class="form-input" step="0.01" min="0" value="0">
           </div>
           <div class="form-group" id="ten-water-rate-group" style="display:none;">
-            <label class="form-label">Water Rate (₹/unit)</label>
+            <label class="form-label" for="ten-water-rate">Water Rate (₹/unit)</label>
             <input type="number" id="ten-water-rate" class="form-input" step="0.01" min="0" value="0">
           </div>
           <div class="form-group" id="ten-water-last-group" style="display:none;">
-            <label class="form-label">Last Water Reading</label>
+            <label class="form-label" for="ten-water-last">Last Water Reading</label>
             <input type="number" id="ten-water-last" class="form-input" step="0.01" min="0" value="0">
           </div>
         </div>
-        <div class="card" style="padding:0.85rem;margin-bottom:0.85rem;background:var(--bg);">
-          <div style="font-weight:700;font-size:0.85rem;margin-bottom:0.5rem;">Owner UPI &amp; Bank Account (Optional — for sending rent)</div>
-          <div class="form-row">
+        <div class="pay-details-card">
+          <div class="pay-card-head">
+            <div>
+              <div class="pay-card-title-wrap">
+                <span data-lucide="landmark"></span>
+                <span class="pay-card-title">Owner UPI &amp; Bank Details</span>
+              </div>
+              <div class="pay-card-sub">Shown on bills and WhatsApp / SMS / Email share messages</div>
+            </div>
+            <span class="pay-optional-tag">Optional</span>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="ten-pay-upi">UPI ID</label>
+            <input type="text" id="ten-pay-upi" class="form-input" placeholder="e.g. sharma@okhdfcbank" autocomplete="off" oninput="AppTenants.updatePaymentPreview()">
+            <div class="pay-field-hint" id="ten-pay-upi-hint">Leave blank to fall back to your default UPI from Settings.</div>
+          </div>
+
+          <div class="pay-divider"><span>Bank Transfer (NEFT / IMPS)</span></div>
+
+          <div class="pay-grid-2">
             <div class="form-group">
-              <label class="form-label">Owner UPI ID</label>
-              <input type="text" id="ten-pay-upi" class="form-input" placeholder="e.g. owner@upi">
+              <label class="form-label" for="ten-pay-holder">Account Holder Name</label>
+              <input type="text" id="ten-pay-holder" class="form-input" placeholder="e.g. Rajesh Sharma" autocomplete="off" oninput="AppTenants.updatePaymentPreview()">
             </div>
             <div class="form-group">
-              <label class="form-label">Bank Name</label>
-              <input type="text" id="ten-pay-bank" class="form-input" placeholder="e.g. SBI / HDFC">
+              <label class="form-label" for="ten-pay-bank">Bank Name</label>
+              <input type="text" id="ten-pay-bank" class="form-input" placeholder="e.g. SBI, HDFC, ICICI" autocomplete="off" oninput="AppTenants.updatePaymentPreview()">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ten-pay-acc">Account Number</label>
+              <input type="text" id="ten-pay-acc" class="form-input" inputmode="numeric" placeholder="Enter account number" autocomplete="off" oninput="AppTenants.updatePaymentPreview()">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ten-pay-ifsc">IFSC Code</label>
+              <input type="text" id="ten-pay-ifsc" class="form-input pay-ifsc-input" maxlength="11" placeholder="SBIN0001234" autocomplete="off" oninput="AppTenants.onIfscInput()">
+              <div class="pay-field-hint" id="ten-pay-ifsc-hint" style="display:none;"></div>
             </div>
           </div>
-          <div class="form-row">
-            <div class="form-group" style="margin-bottom:0;">
-              <label class="form-label">Account Number</label>
-              <input type="text" id="ten-pay-acc" class="form-input" placeholder="Account No.">
-            </div>
-            <div class="form-group" style="margin-bottom:0;">
-              <label class="form-label">IFSC Code</label>
-              <input type="text" id="ten-pay-ifsc" class="form-input" placeholder="e.g. SBIN0001234">
-            </div>
-          </div>
+
+          <div class="pay-preview-strip" id="ten-pay-preview" style="display:none;"></div>
         </div>
         <label class="checkbox-label">
           <input type="checkbox" id="ten-active" checked> Active Tenant
@@ -736,6 +755,181 @@
       <div class="modal-footer">
         <button class="btn btn-outline" onclick="App.closeModal('modal-tenant')">Cancel</button>
         <button class="btn btn-primary" onclick="AppTenants.saveTenant()">Save Tenant</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vacate / Final Settlement Modal -->
+  <div class="modal-overlay" id="modal-vacate-tenant">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div class="modal-title" id="vac-modal-title">Vacate Settlement Bill</div>
+        <button class="modal-close" onclick="App.closeModal('modal-vacate-tenant')"><span data-lucide="x"></span></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="vac-tenant-id">
+        <div id="vac-tenant-banner" class="vac-banner-meta"></div>
+        <div id="vac-warning-banner" style="display:none;margin-bottom:0.75rem;padding:0.65rem 0.85rem;border-radius:var(--radius-sm);background:#fef3c7;color:#92400e;font-size:0.84rem;"></div>
+
+        <div class="vac-section-head" style="margin-top:0.25rem;">
+          <span class="vac-step-num">1</span>
+          <span>Move-Out Date &amp; Final Rent</span>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="vac-date">Vacate Date *</label>
+            <input type="date" id="vac-date" class="form-input" onchange="AppTenants.onVacateDateChange()">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="vac-month">Billing Month *</label>
+            <input type="month" id="vac-month" class="form-input" onchange="AppTenants.onVacateMonthChange()">
+            <div style="font-size:0.73rem;color:var(--text-muted);margin-top:0.2rem;">Auto-set from vacate date</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="vac-maint">Maintenance (₹)</label>
+            <input type="number" id="vac-maint" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.onVacateFieldEdit('maint')">
+          </div>
+        </div>
+        <div class="form-group" style="margin-bottom:0.5rem;">
+          <label class="form-label" for="vac-rent">Final Rent (₹)</label>
+          <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+            <input type="number" id="vac-rent" class="form-input" step="0.01" min="0" style="max-width:200px;" oninput="AppTenants.onVacateRentInput()">
+            <div class="vac-rent-chips" style="margin-top:0;">
+              <button type="button" class="vac-chip" id="vac-chip-prorated" onclick="AppTenants.setVacateRentMode('prorated')">Pro-rated</button>
+              <button type="button" class="vac-chip" id="vac-chip-full" onclick="AppTenants.setVacateRentMode('full')">Full Month</button>
+              <button type="button" class="vac-chip" id="vac-chip-zero" onclick="AppTenants.setVacateRentMode('zero')">₹0 (Already billed)</button>
+            </div>
+          </div>
+          <div id="vac-rent-hint" style="font-size:0.75rem;color:var(--text-muted);margin-top:0.25rem;"></div>
+        </div>
+
+        <div class="vac-section-head">
+          <span class="vac-step-num">2</span>
+          <span>Final Meter Readings &amp; Water</span>
+        </div>
+        <div class="vac-utility-grid">
+          <div class="vac-utility-card">
+            <div class="vac-utility-head">
+              <span>Electricity (EB)</span>
+              <span id="vac-eb-units-info" style="font-size:0.76rem;font-weight:600;color:var(--text-muted);">0 units</span>
+            </div>
+            <div class="vac-utility-fields">
+              <div class="form-group">
+                <label class="form-label" for="vac-eb-curr">Final Reading</label>
+                <input type="number" id="vac-eb-curr" class="form-input" step="0.01" min="0" placeholder="Enter meter reading" oninput="AppTenants.recalcVacateEB()">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="vac-eb-amount">EB Amount (₹)</label>
+                <input type="number" id="vac-eb-amount" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateSummary()">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="vac-eb-prev">Prev Reading</label>
+                <input type="number" id="vac-eb-prev" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateEB()">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="vac-eb-rate">Rate (₹/unit)</label>
+                <input type="number" id="vac-eb-rate" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateEB()">
+              </div>
+            </div>
+          </div>
+
+          <div class="vac-utility-card">
+            <div class="vac-utility-head">
+              <span>Water Charge</span>
+              <select id="vac-water-mode" class="batch-water-select" onchange="AppTenants.toggleVacateWaterMode()" aria-label="Water billing mode">
+                <option value="fixed">Fixed</option>
+                <option value="unit">Unit-based</option>
+              </select>
+            </div>
+            <div class="vac-utility-fields">
+              <div class="form-group vac-water-unit-col" style="display:none;">
+                <label class="form-label" for="vac-water-curr">Final Reading</label>
+                <input type="number" id="vac-water-curr" class="form-input" step="0.01" min="0" placeholder="Enter reading" oninput="AppTenants.recalcVacateWater()">
+              </div>
+              <div class="form-group" id="vac-water-amt-col">
+                <label class="form-label" for="vac-water-amount">Water Amount (₹)</label>
+                <input type="number" id="vac-water-amount" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.onVacateFieldEdit('water_amount')">
+              </div>
+              <div class="form-group vac-water-unit-col" style="display:none;">
+                <label class="form-label" for="vac-water-prev">Prev Reading</label>
+                <input type="number" id="vac-water-prev" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateWater()">
+              </div>
+              <div class="form-group vac-water-unit-col" style="display:none;">
+                <label class="form-label" for="vac-water-rate">Rate (₹/unit)</label>
+                <input type="number" id="vac-water-rate" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateWater()">
+              </div>
+            </div>
+            <div id="vac-water-units-info" style="font-size:0.75rem;color:var(--text-muted);margin-top:0.45rem;">Fixed monthly water charge</div>
+          </div>
+        </div>
+
+        <div class="vac-section-head">
+          <span class="vac-step-num">3</span>
+          <span>Arrears, Deductions &amp; Settlement Options</span>
+        </div>
+
+        <div id="vac-arrears-row" class="form-group" style="display:none;margin-bottom:0.75rem;">
+          <label class="form-label" for="vac-prev">Unpaid Arrears Carried Into Settlement (₹)</label>
+          <input type="number" id="vac-prev" class="form-input" step="0.01" value="0" readonly style="background:var(--bg);max-width:220px;">
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="vac-extra">Deductions / Damages (₹)</label>
+            <input type="number" id="vac-extra" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateSummary()">
+          </div>
+          <div class="form-group" style="flex:2;">
+            <label class="form-label" for="vac-extra-note">Deduction Reason</label>
+            <input type="text" id="vac-extra-note" class="form-input" placeholder="e.g. Painting, deep cleaning, broken fixture" oninput="AppTenants.recalcVacateSummary()">
+            <div id="vac-extra-hint" class="vac-hint-warn" style="display:none;">Optional: add a reason so it appears clearly on the tenant's receipt (defaults to "Move-out deduction").</div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="vac-disc">Discount / Waiver (₹)</label>
+            <input type="number" id="vac-disc" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateSummary()">
+          </div>
+          <div class="form-group" style="flex:2;">
+            <label class="form-label" for="vac-notes">Handover Notes</label>
+            <input type="text" id="vac-notes" class="form-input" placeholder="Optional: keys returned, refund UPI ref, inspection notes">
+          </div>
+        </div>
+
+        <div class="form-row" style="align-items:center;margin-bottom:0.4rem;">
+          <div class="form-group" id="vac-deposit-opt-wrap" style="margin-bottom:0.3rem;">
+            <label class="checkbox-label">
+              <input type="checkbox" id="vac-apply-deposit" checked onchange="AppTenants.recalcVacateSummary()"> Offset security deposit against final dues
+            </label>
+          </div>
+          <div class="form-group" id="vac-no-deposit-note" style="display:none;margin-bottom:0.3rem;font-size:0.82rem;color:var(--text-muted);">
+            No security deposit held for this tenant.
+          </div>
+          <div class="form-group" style="margin-bottom:0.3rem;">
+            <label class="checkbox-label">
+              <input type="checkbox" id="vac-deactivate" checked> Mark tenant inactive after settlement
+            </label>
+          </div>
+        </div>
+
+        <div class="vacate-summary-box" id="vac-summary-box">
+          <div class="vac-formula-line" id="vac-formula-line">Rent ₹0.00</div>
+          <div class="invoice-row"><span>Gross Charges</span><span class="amount-inr" id="vac-sum-gross">₹0.00</span></div>
+          <div class="invoice-row" id="vac-sum-credit-row" style="display:none;"><span>Active Credit Notes</span><span class="amount-inr" style="color:var(--success);" id="vac-sum-credit">-₹0.00</span></div>
+          <div class="invoice-row" id="vac-sum-deposit-row"><span>Security Deposit Held</span><span class="amount-inr" id="vac-sum-deposit">₹0.00</span></div>
+          <div class="invoice-row" id="vac-sum-dep-adj-row"><span id="vac-sum-dep-adj-label">Deposit Adjusted Against Dues</span><span class="amount-inr" style="color:var(--success);" id="vac-sum-dep-adj">-₹0.00</span></div>
+          <div class="invoice-row total" id="vac-sum-result-row">
+            <span id="vac-sum-result-label">Net Payable by Tenant</span>
+            <span class="amount-inr" id="vac-sum-result-val">₹0.00</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer vac-sticky-footer">
+        <div class="vac-footer-pill is-settled" id="vac-footer-pill">Final Balance: ₹0.00</div>
+        <div class="vac-footer-actions">
+          <button type="button" class="btn btn-outline" onclick="App.closeModal('modal-vacate-tenant')">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btn-submit-vacate" onclick="AppTenants.submitVacate()">Generate Vacate Bill</button>
+        </div>
       </div>
     </div>
   </div>
@@ -750,19 +944,19 @@
       <div class="modal-body">
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Tenant *</label>
+            <label class="form-label" for="nb-tenant">Tenant *</label>
             <select id="nb-tenant" class="form-input" onchange="AppBills.onNewBillTenantChange()"></select>
           </div>
           <div class="form-group">
-            <label class="form-label">Billing Month *</label>
+            <label class="form-label" for="nb-month">Billing Month *</label>
             <input type="month" id="nb-month" class="form-input">
           </div>
           <div class="form-group">
-            <label class="form-label">Rent (₹)</label>
+            <label class="form-label" for="nb-rent">Rent (₹)</label>
             <input type="number" id="nb-rent" class="form-input" step="0.01" min="0" oninput="AppBills.recalcNewBillTotals()">
           </div>
           <div class="form-group">
-            <label class="form-label">Maintenance (₹)</label>
+            <label class="form-label" for="nb-maint">Maintenance (₹)</label>
             <input type="number" id="nb-maint" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
           </div>
         </div>
@@ -771,19 +965,19 @@
           <div style="font-weight:700;font-size:0.88rem;margin-bottom:0.6rem;">Electricity (EB)</div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Prev Reading</label>
+              <label class="form-label" for="nb-eb-prev">Prev Reading</label>
               <input type="number" id="nb-eb-prev" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillEB()">
             </div>
             <div class="form-group">
-              <label class="form-label">Curr Reading</label>
+              <label class="form-label" for="nb-eb-curr">Curr Reading</label>
               <input type="number" id="nb-eb-curr" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillEB()">
             </div>
             <div class="form-group">
-              <label class="form-label">Rate (₹/unit)</label>
+              <label class="form-label" for="nb-eb-rate">Rate (₹/unit)</label>
               <input type="number" id="nb-eb-rate" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillEB()">
             </div>
             <div class="form-group">
-              <label class="form-label">EB Amount (₹)</label>
+              <label class="form-label" for="nb-eb-amount">EB Amount (₹)</label>
               <input type="number" id="nb-eb-amount" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
             </div>
           </div>
@@ -794,26 +988,26 @@
           <div style="font-weight:700;font-size:0.88rem;margin-bottom:0.6rem;">Water Charge</div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Mode</label>
+              <label class="form-label" for="nb-water-mode">Mode</label>
               <select id="nb-water-mode" class="form-input" onchange="AppBills.toggleNewBillWaterMode()">
                 <option value="fixed">Fixed</option>
                 <option value="unit">Unit-based</option>
               </select>
             </div>
             <div class="form-group nb-water-unit-col" style="display:none;">
-              <label class="form-label">Prev Reading</label>
+              <label class="form-label" for="nb-water-prev">Prev Reading</label>
               <input type="number" id="nb-water-prev" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillWater()">
             </div>
             <div class="form-group nb-water-unit-col" style="display:none;">
-              <label class="form-label">Curr Reading</label>
+              <label class="form-label" for="nb-water-curr">Curr Reading</label>
               <input type="number" id="nb-water-curr" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillWater()">
             </div>
             <div class="form-group nb-water-unit-col" style="display:none;">
-              <label class="form-label">Rate (₹/unit)</label>
+              <label class="form-label" for="nb-water-rate">Rate (₹/unit)</label>
               <input type="number" id="nb-water-rate" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillWater()">
             </div>
             <div class="form-group">
-              <label class="form-label">Water Amount (₹)</label>
+              <label class="form-label" for="nb-water-amount">Water Amount (₹)</label>
               <input type="number" id="nb-water-amount" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
             </div>
           </div>
@@ -822,29 +1016,29 @@
 
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Previous Balance / Arrears (₹)</label>
+            <label class="form-label" for="nb-prev">Previous Balance / Arrears (₹)</label>
             <input type="number" id="nb-prev" class="form-input" step="0.01" value="0" oninput="AppBills.recalcNewBillTotals()">
           </div>
           <div class="form-group">
-            <label class="form-label">Extra / Late Fee (₹)</label>
+            <label class="form-label" for="nb-extra">Extra / Late Fee (₹)</label>
             <input type="number" id="nb-extra" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
           </div>
           <div class="form-group">
-            <label class="form-label">Discount (₹)</label>
+            <label class="form-label" for="nb-disc">Discount (₹)</label>
             <input type="number" id="nb-disc" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
           </div>
           <div class="form-group">
-            <label class="form-label">Due Date</label>
+            <label class="form-label" for="nb-due">Due Date</label>
             <input type="date" id="nb-due" class="form-input">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Extra Fee Reason (Optional)</label>
+            <label class="form-label" for="nb-extra-note">Extra Fee Reason (Optional)</label>
             <input type="text" id="nb-extra-note" class="form-input" placeholder="e.g. Late fee">
           </div>
           <div class="form-group">
-            <label class="form-label">Notes</label>
+            <label class="form-label" for="nb-notes">Notes</label>
             <input type="text" id="nb-notes" class="form-input" placeholder="Optional">
           </div>
           <div class="form-group" style="display:flex;align-items:flex-end;justify-content:flex-end;">
@@ -881,11 +1075,11 @@
       <div class="modal-body">
         <div id="share-recipient-info" style="font-size:0.84rem;color:var(--text-muted);margin-bottom:0.65rem;"></div>
         <div class="form-group">
-          <label class="form-label">Email Subject</label>
+          <label class="form-label" for="share-subject">Email Subject</label>
           <input type="text" id="share-subject" class="form-input">
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label class="form-label">Message</label>
+          <label class="form-label" for="share-message">Message</label>
           <textarea id="share-message" class="form-input" rows="10" style="line-height:1.45;"></textarea>
         </div>
       </div>
@@ -908,27 +1102,27 @@
       <div class="modal-body">
         <input type="hidden" id="coll-edit-id">
         <div class="form-group" id="coll-bill-group">
-          <label class="form-label">Select Bill</label>
+          <label class="form-label" for="coll-bill-select">Select Bill</label>
           <select id="coll-bill-select" class="form-input" onchange="AppCollections.onBillSelect()"></select>
         </div>
         <div class="form-row" id="coll-extra-wrap">
           <div class="form-group">
-            <label class="form-label">Extra / Late Fee (₹) <span style="font-weight:400;color:var(--text-muted);">(optional)</span></label>
+            <label class="form-label" for="coll-extra">Extra / Late Fee (₹) <span style="font-weight:400;color:var(--text-muted);">(optional)</span></label>
             <input type="number" id="coll-extra" class="form-input" step="0.01" min="0" value="0" oninput="AppCollections.onExtraChange()">
           </div>
           <div class="form-group">
-            <label class="form-label">Extra Fee Reason</label>
+            <label class="form-label" for="coll-extra-note">Extra Fee Reason</label>
             <input type="text" id="coll-extra-note" class="form-input" placeholder="e.g. Late fee (optional)">
           </div>
         </div>
         <div id="coll-extra-hint" style="font-size:0.78rem;color:var(--text-muted);margin:-0.35rem 0 0.75rem;"></div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Amount (₹)</label>
+            <label class="form-label" for="coll-amount">Amount (₹)</label>
             <input type="number" id="coll-amount" class="form-input" step="0.01" min="0.01">
           </div>
           <div class="form-group">
-            <label class="form-label">Method</label>
+            <label class="form-label" for="coll-method">Method</label>
             <select id="coll-method" class="form-input">
               <option>UPI</option><option>Bank</option><option>Cash</option><option>Cheque</option>
             </select>
@@ -936,16 +1130,16 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Date</label>
+            <label class="form-label" for="coll-date">Date</label>
             <input type="date" id="coll-date" class="form-input">
           </div>
           <div class="form-group">
-            <label class="form-label">Reference No.</label>
+            <label class="form-label" for="coll-ref">Reference No.</label>
             <input type="text" id="coll-ref" class="form-input" placeholder="UPI txn / cheque no.">
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label">Notes</label>
+          <label class="form-label" for="coll-notes">Notes</label>
           <input type="text" id="coll-notes" class="form-input" placeholder="Optional notes">
         </div>
       </div>
@@ -967,11 +1161,11 @@
         <input type="hidden" id="exp-edit-id">
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Title *</label>
+            <label class="form-label" for="exp-title">Title *</label>
             <input type="text" id="exp-title" class="form-input" placeholder="e.g. Repair, Electricity">
           </div>
           <div class="form-group">
-            <label class="form-label">Property</label>
+            <label class="form-label" for="exp-property">Property</label>
             <select id="exp-property" class="form-input">
               <option value="">General (All Properties)</option>
             </select>
@@ -979,23 +1173,23 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Category</label>
+            <label class="form-label" for="exp-category">Category</label>
             <select id="exp-category" class="form-input">
               <option>Maintenance</option><option>Utilities</option><option>Taxes</option><option>Insurance</option><option>Other</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Amount (₹) *</label>
+            <label class="form-label" for="exp-amount">Amount (₹) *</label>
             <input type="number" id="exp-amount" class="form-input" step="0.01" min="0.01">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Date *</label>
+            <label class="form-label" for="exp-date">Date *</label>
             <input type="date" id="exp-date" class="form-input">
           </div>
           <div class="form-group">
-            <label class="form-label">Payment Method</label>
+            <label class="form-label" for="exp-method">Payment Method</label>
             <select id="exp-method" class="form-input">
               <option>Cash</option><option>UPI</option><option>Bank</option><option>Cheque</option>
             </select>
@@ -1003,11 +1197,11 @@
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Paid To</label>
+            <label class="form-label" for="exp-paidto">Paid To</label>
             <input type="text" id="exp-paidto" class="form-input" placeholder="Vendor / person">
           </div>
           <div class="form-group">
-            <label class="form-label">Notes</label>
+            <label class="form-label" for="exp-notes">Notes</label>
             <input type="text" id="exp-notes" class="form-input" placeholder="Optional notes">
           </div>
         </div>
@@ -1030,21 +1224,21 @@
         <input type="hidden" id="cn-edit-id">
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Tenant *</label>
+            <label class="form-label" for="cn-tenant">Tenant *</label>
             <select id="cn-tenant" class="form-input"></select>
           </div>
           <div class="form-group">
-            <label class="form-label">Amount (₹) *</label>
+            <label class="form-label" for="cn-amount">Amount (₹) *</label>
             <input type="number" id="cn-amount" class="form-input" step="0.01" min="0.01">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Issue Date</label>
+            <label class="form-label" for="cn-date">Issue Date</label>
             <input type="date" id="cn-date" class="form-input">
           </div>
           <div class="form-group" id="cn-status-group" style="display:none;">
-            <label class="form-label">Status</label>
+            <label class="form-label" for="cn-status">Status</label>
             <select id="cn-status" class="form-input">
               <option value="ACTIVE">ACTIVE</option>
               <option value="APPLIED">APPLIED</option>
@@ -1053,7 +1247,7 @@
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label">Reason</label>
+          <label class="form-label" for="cn-reason">Reason</label>
           <input type="text" id="cn-reason" class="form-input" placeholder="e.g. Security deposit refund / adjustment">
         </div>
       </div>

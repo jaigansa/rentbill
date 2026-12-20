@@ -21,11 +21,11 @@ var ErrBillHasPayments = errors.New("cannot delete bill with recorded payments; 
 
 const billSelectCols = `
 	b.id, b.bill_number, b.tenant_id, COALESCE(t.name, ''), b.property_id, COALESCE(p.name, ''),
-	b.billing_month, b.issue_date, b.due_date, b.rent, COALESCE(b.maintenance_charge, 0),
+	b.billing_month, COALESCE(b.bill_type, 'MONTHLY'), COALESCE(b.vacate_date, ''), b.issue_date, b.due_date, b.rent, COALESCE(b.maintenance_charge, 0),
 	b.eb_prev_reading, b.eb_curr_reading, b.eb_units, b.eb_rate, b.eb_amount,
 	b.water_mode, b.water_prev_reading, b.water_curr_reading, b.water_units, b.water_rate, b.water_amount,
 	COALESCE(b.extra_charge, 0), COALESCE(b.extra_charge_note, ''),
-	b.previous_balance, b.discount_amount, b.total_amount, b.paid_amount, b.status, b.notes,
+	b.previous_balance, b.discount_amount, COALESCE(b.deposit_adjusted, 0), COALESCE(b.deposit_refund, 0), b.total_amount, b.paid_amount, b.status, b.notes,
 	b.carried_to_bill_id, COALESCE(cb.bill_number, ''),
 	COALESCE(CASE WHEN cb.id IS NOT NULL AND (cb.total_amount <= 0 OR cb.paid_amount >= cb.total_amount) THEN 1 ELSE 0 END, 0),
 	b.created_at, b.updated_at, b.deleted_at`
@@ -122,10 +122,9 @@ func NormalizeUtilityCharges(u database.UtilityCharges, defaultEBRate int64, def
 		}
 	}
 	if u.EBUnits > 0 && u.EBRate > 0 {
-		u.EBAmount = PaiseFromFloat(u.EBUnits * float64(u.EBRate) / 100)
+		u.EBAmount = int64(math.Round(u.EBUnits * float64(u.EBRate)))
 	} else {
 		u.EBUnits = math.Round(u.EBUnits*100) / 100
-		u.EBAmount = PaiseFromFloat(float64(u.EBAmount) / 100)
 	}
 	u.EBPrevReading = math.Round(u.EBPrevReading*100) / 100
 	u.EBCurrReading = math.Round(u.EBCurrReading*100) / 100
@@ -155,10 +154,9 @@ func NormalizeUtilityCharges(u database.UtilityCharges, defaultEBRate int64, def
 			}
 		}
 		if u.WaterUnits > 0 && u.WaterRate > 0 {
-			u.WaterAmount = PaiseFromFloat(u.WaterUnits * float64(u.WaterRate) / 100)
+			u.WaterAmount = int64(math.Round(u.WaterUnits * float64(u.WaterRate)))
 		} else {
 			u.WaterUnits = math.Round(u.WaterUnits*100) / 100
-			u.WaterAmount = PaiseFromFloat(float64(u.WaterAmount) / 100)
 		}
 		u.WaterPrevReading = math.Round(u.WaterPrevReading*100) / 100
 		u.WaterCurrReading = math.Round(u.WaterCurrReading*100) / 100
@@ -167,7 +165,6 @@ func NormalizeUtilityCharges(u database.UtilityCharges, defaultEBRate int64, def
 		u.WaterCurrReading = 0
 		u.WaterUnits = 0
 		u.WaterRate = 0
-		u.WaterAmount = PaiseFromFloat(float64(u.WaterAmount) / 100)
 	}
 
 	return u, nil
@@ -400,12 +397,22 @@ func GetUnpaidArrearsByTenant(dbtx dbTx, tenantID int64) (int64, error) {
 	return PaiseFromFloat(total), err
 }
 
-// HasBillForMonth checks if a bill already exists for a tenant in a given month.
+// HasBillForMonth checks if a monthly bill already exists for a tenant in a given month.
 func HasBillForMonth(dbtx dbTx, tenantID int64, billingMonth string) (bool, error) {
 	var count int
 	err := dbtx.QueryRow(`
 		SELECT COUNT(*) FROM bills
-		WHERE tenant_id = ? AND billing_month = ? AND deleted_at IS NULL`,
+		WHERE tenant_id = ? AND billing_month = ? AND COALESCE(bill_type, 'MONTHLY') = 'MONTHLY' AND deleted_at IS NULL`,
+		tenantID, billingMonth).Scan(&count)
+	return count > 0, err
+}
+
+// HasVacateBillForMonth checks if a vacate settlement bill already exists for a tenant in a given month.
+func HasVacateBillForMonth(dbtx dbTx, tenantID int64, billingMonth string) (bool, error) {
+	var count int
+	err := dbtx.QueryRow(`
+		SELECT COUNT(*) FROM bills
+		WHERE tenant_id = ? AND billing_month = ? AND bill_type = 'VACATE' AND deleted_at IS NULL`,
 		tenantID, billingMonth).Scan(&count)
 	return count > 0, err
 }
@@ -423,18 +430,20 @@ func UpdateBill(db *database.DB, id int64, rent, previousBalance, discountAmount
 	defer tx.Rollback()
 
 	var tenantID int64
-	if err := tx.QueryRow(`SELECT tenant_id FROM bills WHERE id = ? AND deleted_at IS NULL`, id).Scan(&tenantID); err != nil {
+	var depositAdjFloat float64
+	if err := tx.QueryRow(`SELECT tenant_id, COALESCE(deposit_adjusted, 0) FROM bills WHERE id = ? AND deleted_at IS NULL`, id).Scan(&tenantID, &depositAdjFloat); err != nil {
 		return nil, err
 	}
+	depositAdjusted := PaiseFromFloat(depositAdjFloat)
 
 	normUtil, err := NormalizeUtilityCharges(util, util.EBRate, util.WaterMode, util.WaterRate)
 	if err != nil {
 		return nil, err
 	}
 
-	totalAmount := rent + normUtil.MaintenanceCharge + normUtil.EBAmount + normUtil.WaterAmount + normUtil.ExtraCharge + previousBalance - discountAmount
+	totalAmount := rent + normUtil.MaintenanceCharge + normUtil.EBAmount + normUtil.WaterAmount + normUtil.ExtraCharge + previousBalance - discountAmount - depositAdjusted
 	if totalAmount < 0 {
-		return nil, fmt.Errorf("total_amount cannot be negative")
+		totalAmount = 0
 	}
 
 	now := database.Now()
@@ -502,12 +511,13 @@ func DeleteBill(db *database.DB, id int64) error {
 	}
 	defer tx.Rollback()
 
-	var exists int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM bills WHERE id = ? AND deleted_at IS NULL`, id).Scan(&exists); err != nil {
+	var tenantID int64
+	var billType, vacateDate string
+	if err := tx.QueryRow(`SELECT tenant_id, COALESCE(bill_type, 'MONTHLY'), COALESCE(vacate_date, '') FROM bills WHERE id = ? AND deleted_at IS NULL`, id).Scan(&tenantID, &billType, &vacateDate); err != nil {
+		if err == sql.ErrNoRows {
+			return sql.ErrNoRows
+		}
 		return err
-	}
-	if exists == 0 {
-		return sql.ErrNoRows
 	}
 
 	var payCount int
@@ -524,6 +534,11 @@ func DeleteBill(db *database.DB, id int64) error {
 	}
 	if _, err := tx.Exec(`UPDATE bills SET carried_to_bill_id = NULL, updated_at = ? WHERE carried_to_bill_id = ?`, now, id); err != nil {
 		return err
+	}
+	if billType == "VACATE" && vacateDate != "" {
+		if _, err := tx.Exec(`UPDATE tenants SET move_out_date = '' WHERE id = ? AND move_out_date = ?`, tenantID, vacateDate); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()
@@ -578,11 +593,11 @@ func recalcCarryChainInTx(dbtx dbTx, billID int64) error {
 		}
 		newPrev := PaiseFromFloat(newPrevFloat)
 
-		var rentFloat, maintFloat, ebAmtFloat, waterAmtFloat, extraAmtFloat, discFloat float64
+		var rentFloat, maintFloat, ebAmtFloat, waterAmtFloat, extraAmtFloat, discFloat, depAdjFloat float64
 		err = dbtx.QueryRow(`
-			SELECT rent, COALESCE(maintenance_charge, 0), eb_amount, water_amount, COALESCE(extra_charge, 0), discount_amount
+			SELECT rent, COALESCE(maintenance_charge, 0), eb_amount, water_amount, COALESCE(extra_charge, 0), discount_amount, COALESCE(deposit_adjusted, 0)
 			FROM bills WHERE id = ? AND deleted_at IS NULL`, nextID).
-			Scan(&rentFloat, &maintFloat, &ebAmtFloat, &waterAmtFloat, &extraAmtFloat, &discFloat)
+			Scan(&rentFloat, &maintFloat, &ebAmtFloat, &waterAmtFloat, &extraAmtFloat, &discFloat, &depAdjFloat)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				return nil
@@ -595,8 +610,9 @@ func recalcCarryChainInTx(dbtx dbTx, billID int64) error {
 		waterAmt := PaiseFromFloat(waterAmtFloat)
 		extraAmt := PaiseFromFloat(extraAmtFloat)
 		disc := PaiseFromFloat(discFloat)
+		depAdj := PaiseFromFloat(depAdjFloat)
 
-		newTotal := rent + maint + ebAmt + waterAmt + extraAmt + newPrev - disc
+		newTotal := rent + maint + ebAmt + waterAmt + extraAmt + newPrev - disc - depAdj
 		if newTotal < 0 {
 			newTotal = 0
 		}
@@ -963,22 +979,27 @@ func BatchCreateMonthlyBills(db *database.DB, month string, entries []database.B
 		var tenantRentFloat, propDefaultRentFloat, tMaintenanceFloat, openingArrearFloat float64
 		var tEBRateFloat, tWaterFixedFloat, tWaterRateFloat float64
 		var tEBLast, tWaterLast float64
-		var tWaterMode sql.NullString
+		var tWaterMode, moveOutDate sql.NullString
 		var propIDNull sql.NullInt64
 		err = tx.QueryRow(`
 			SELECT COALESCE(t.rent, 0), t.property_id, COALESCE(p.default_rent, 0), COALESCE(t.maintenance_charge, 0), COALESCE(t.opening_arrear, 0),
 				COALESCE(t.eb_rate, 0), COALESCE(t.eb_last_reading, 0), t.water_mode,
-				COALESCE(t.water_fixed, 0), COALESCE(t.water_rate, 0), COALESCE(t.water_last_reading, 0)
+				COALESCE(t.water_fixed, 0), COALESCE(t.water_rate, 0), COALESCE(t.water_last_reading, 0),
+				COALESCE(t.move_out_date, '')
 			FROM tenants t
 			LEFT JOIN properties p ON t.property_id = p.id
 			WHERE t.id = ? AND t.is_active = 1`, entry.TenantID).
 			Scan(&tenantRentFloat, &propIDNull, &propDefaultRentFloat, &tMaintenanceFloat, &openingArrearFloat,
-				&tEBRateFloat, &tEBLast, &tWaterMode, &tWaterFixedFloat, &tWaterRateFloat, &tWaterLast)
+				&tEBRateFloat, &tEBLast, &tWaterMode, &tWaterFixedFloat, &tWaterRateFloat, &tWaterLast, &moveOutDate)
 		if err != nil {
 			if err == sql.ErrNoRows {
 				return nil, nil, fmt.Errorf("tenant %d not found or inactive", entry.TenantID)
 			}
 			return nil, nil, fmt.Errorf("load tenant %d: %w", entry.TenantID, err)
+		}
+		if mo := strings.TrimSpace(moveOutDate.String); len(mo) >= 7 && mo[:7] < month {
+			skipped = append(skipped, entry.TenantID)
+			continue
 		}
 		var tenantRent, propDefaultRent, tMaintenance, openingArrear int64
 		var tEBRate, tWaterFixed, tWaterRate int64
@@ -1231,6 +1252,9 @@ func GetBatchBillPreview(db *database.DB, month string) ([]*database.BatchBillPr
 		if !t.IsActive {
 			continue
 		}
+		if mo := strings.TrimSpace(t.MoveOutDate); len(mo) >= 7 && mo[:7] < month {
+			continue
+		}
 
 		var propertyName string
 		var propDefaultRentFloat float64
@@ -1386,25 +1410,30 @@ type billScanner interface {
 
 func scanBillFrom(sc billScanner) (*database.Bill, error) {
 	var b database.Bill
-	var waterMode, notes, extraChargeNote, updatedAt, deletedAt sql.NullString
+	var billType, vacateDate, waterMode, notes, extraChargeNote, updatedAt, deletedAt sql.NullString
 	var carriedTo sql.NullInt64
 	var carriedSettled int
 	var rent, maintenanceCharge, ebPrevReading, ebCurrReading, ebUnits, ebRate, ebAmount float64
 	var waterPrevReading, waterCurrReading, waterUnits, waterRate, waterAmount float64
-	var extraCharge, previousBalance, discountAmount, totalAmount, paidAmount float64
+	var extraCharge, previousBalance, discountAmount, depositAdjusted, depositRefund, totalAmount, paidAmount float64
 	err := sc.Scan(
 		&b.ID, &b.BillNumber, &b.TenantID, &b.TenantName, &b.PropertyID, &b.PropertyName,
-		&b.BillingMonth, &b.IssueDate, &b.DueDate, &rent, &maintenanceCharge,
+		&b.BillingMonth, &billType, &vacateDate, &b.IssueDate, &b.DueDate, &rent, &maintenanceCharge,
 		&ebPrevReading, &ebCurrReading, &ebUnits, &ebRate, &ebAmount,
 		&waterMode, &waterPrevReading, &waterCurrReading, &waterUnits, &waterRate, &waterAmount,
 		&extraCharge, &extraChargeNote,
-		&previousBalance, &discountAmount, &totalAmount, &paidAmount, &b.Status, &notes,
+		&previousBalance, &discountAmount, &depositAdjusted, &depositRefund, &totalAmount, &paidAmount, &b.Status, &notes,
 		&carriedTo, &b.CarriedToBillNumber, &carriedSettled,
 		&b.CreatedAt, &updatedAt, &deletedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	b.BillType = billType.String
+	if b.BillType == "" {
+		b.BillType = "MONTHLY"
+	}
+	b.VacateDate = vacateDate.String
 	b.Rent = PaiseFromFloat(rent)
 	b.MaintenanceCharge = PaiseFromFloat(maintenanceCharge)
 	b.EBPrevReading = math.Round(ebPrevReading*100) / 100
@@ -1426,6 +1455,8 @@ func scanBillFrom(sc billScanner) (*database.Bill, error) {
 	b.Notes = notes.String
 	b.PreviousBalance = PaiseFromFloat(previousBalance)
 	b.DiscountAmount = PaiseFromFloat(discountAmount)
+	b.DepositAdjusted = PaiseFromFloat(depositAdjusted)
+	b.DepositRefund = PaiseFromFloat(depositRefund)
 	b.TotalAmount = PaiseFromFloat(totalAmount)
 	b.PaidAmount = PaiseFromFloat(paidAmount)
 	b.UpdatedAt = updatedAt.String

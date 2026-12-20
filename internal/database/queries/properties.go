@@ -155,12 +155,7 @@ func DeleteProperty(db *database.DB, id int64) error {
 
 // GetPropertyTenants returns all active tenants for a property.
 func GetPropertyTenants(db *database.DB, propertyID int64) ([]*database.Tenant, error) {
-	rows, err := db.Query(`
-		SELECT t.id, t.name, t.phone, t.email, t.property_id, COALESCE(p.name, ''),
-			t.rent, t.move_in_date, t.security_deposit, t.opening_arrear,
-			t.eb_rate, t.eb_last_reading, t.water_mode, t.water_fixed, t.water_rate, t.water_last_reading,
-			t.payment_upi, t.payment_bank_name, t.payment_account_no, t.payment_ifsc,
-			t.is_active, t.created_at
+	rows, err := db.Query(`SELECT `+tenantSelectCols+`
 		FROM tenants t
 		LEFT JOIN properties p ON t.property_id = p.id
 		WHERE t.property_id = ? AND t.is_active = 1

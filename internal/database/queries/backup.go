@@ -146,15 +146,15 @@ func RestoreBackup(db *database.DB, data []byte) error {
 			wm = "fixed"
 		}
 		if _, err := tx.Exec(`
-			INSERT INTO tenants (id, name, phone, email, property_id, rent, maintenance_charge, move_in_date,
+			INSERT INTO tenants (id, name, phone, email, property_id, rent, maintenance_charge, move_in_date, move_out_date,
 				security_deposit, opening_arrear, eb_rate, eb_last_reading,
 				water_mode, water_fixed, water_rate, water_last_reading,
-				payment_upi, payment_bank_name, payment_account_no, payment_ifsc, is_active, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			t.ID, t.Name, t.Phone, t.Email, propID, FloatFromPaise(t.Rent), FloatFromPaise(t.MaintenanceCharge), t.MoveInDate,
+				payment_upi, payment_account_holder, payment_bank_name, payment_account_no, payment_ifsc, is_active, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, t.Name, t.Phone, t.Email, propID, FloatFromPaise(t.Rent), FloatFromPaise(t.MaintenanceCharge), t.MoveInDate, t.MoveOutDate,
 			FloatFromPaise(t.SecurityDeposit), FloatFromPaise(t.OpeningArrear), FloatFromPaise(t.EBRate), t.EBLastReading,
 			wm, FloatFromPaise(t.WaterFixed), FloatFromPaise(t.WaterRate), t.WaterLastReading,
-			t.PaymentUPI, t.PaymentBankName, t.PaymentAccountNo, t.PaymentIFSC, boolToInt(t.IsActive), t.CreatedAt,
+			t.PaymentUPI, t.PaymentAccountHolder, t.PaymentBankName, t.PaymentAccountNo, t.PaymentIFSC, boolToInt(t.IsActive), t.CreatedAt,
 		); err != nil {
 			return fmt.Errorf("restore tenant %d: %w", t.ID, err)
 		}
@@ -172,19 +172,24 @@ func RestoreBackup(db *database.DB, data []byte) error {
 		if wm == "" {
 			wm = "fixed"
 		}
+		bt := b.BillType
+		if bt == "" {
+			bt = "MONTHLY"
+		}
 		if _, err := tx.Exec(`
-			INSERT INTO bills (id, bill_number, tenant_id, property_id, billing_month, issue_date, due_date,
+			INSERT INTO bills (id, bill_number, tenant_id, property_id, billing_month, bill_type, vacate_date, issue_date, due_date,
 				rent, maintenance_charge, eb_prev_reading, eb_curr_reading, eb_units, eb_rate, eb_amount,
 				water_mode, water_prev_reading, water_curr_reading, water_units, water_rate, water_amount,
 				extra_charge, extra_charge_note,
-				previous_balance, discount_amount, total_amount, paid_amount, status, notes,
+				previous_balance, discount_amount, deposit_adjusted, deposit_refund, total_amount, paid_amount, status, notes,
 				carried_to_bill_id, created_at, updated_at, deleted_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			b.ID, b.BillNumber, b.TenantID, b.PropertyID, b.BillingMonth, b.IssueDate, b.DueDate,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			b.ID, b.BillNumber, b.TenantID, b.PropertyID, b.BillingMonth, bt, b.VacateDate, b.IssueDate, b.DueDate,
 			FloatFromPaise(b.Rent), FloatFromPaise(b.MaintenanceCharge), b.EBPrevReading, b.EBCurrReading, b.EBUnits, FloatFromPaise(b.EBRate), FloatFromPaise(b.EBAmount),
 			wm, b.WaterPrevReading, b.WaterCurrReading, b.WaterUnits, FloatFromPaise(b.WaterRate), FloatFromPaise(b.WaterAmount),
 			FloatFromPaise(b.ExtraCharge), b.ExtraChargeNote,
-			FloatFromPaise(b.PreviousBalance), FloatFromPaise(b.DiscountAmount), FloatFromPaise(b.TotalAmount), FloatFromPaise(b.PaidAmount), b.Status, b.Notes,
+			FloatFromPaise(b.PreviousBalance), FloatFromPaise(b.DiscountAmount), FloatFromPaise(b.DepositAdjusted), FloatFromPaise(b.DepositRefund),
+			FloatFromPaise(b.TotalAmount), FloatFromPaise(b.PaidAmount), b.Status, b.Notes,
 			carriedTo, b.CreatedAt, b.UpdatedAt, deletedAt,
 		); err != nil {
 			return fmt.Errorf("restore bill %d: %w", b.ID, err)

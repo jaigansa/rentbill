@@ -11,9 +11,9 @@ import (
 
 const tenantSelectCols = `
 	t.id, t.name, t.phone, t.email, t.property_id, COALESCE(p.name, ''),
-	t.rent, COALESCE(t.maintenance_charge, 0), t.move_in_date, t.security_deposit, t.opening_arrear,
+	t.rent, COALESCE(t.maintenance_charge, 0), t.move_in_date, COALESCE(t.move_out_date, ''), t.security_deposit, t.opening_arrear,
 	t.eb_rate, t.eb_last_reading, t.water_mode, t.water_fixed, t.water_rate, t.water_last_reading,
-	t.payment_upi, t.payment_bank_name, t.payment_account_no, t.payment_ifsc,
+	t.payment_upi, COALESCE(t.payment_account_holder, ''), t.payment_bank_name, t.payment_account_no, t.payment_ifsc,
 	t.is_active, t.created_at`
 
 // CreateTenant inserts a new tenant.
@@ -81,12 +81,12 @@ func UpdateTenantUtilities(db *database.DB, id int64, ebRate int64, ebLast float
 }
 
 // UpdateTenantPaymentInfo updates optional owner UPI & bank account details for a tenant.
-func UpdateTenantPaymentInfo(db *database.DB, id int64, upi, bankName, accountNo, ifsc string) (*database.Tenant, error) {
+func UpdateTenantPaymentInfo(db *database.DB, id int64, upi, accountHolder, bankName, accountNo, ifsc string) (*database.Tenant, error) {
 	res, err := db.Exec(`
 		UPDATE tenants
-		SET payment_upi = ?, payment_bank_name = ?, payment_account_no = ?, payment_ifsc = ?
+		SET payment_upi = ?, payment_account_holder = ?, payment_bank_name = ?, payment_account_no = ?, payment_ifsc = ?
 		WHERE id = ?`,
-		strings.TrimSpace(upi), strings.TrimSpace(bankName), strings.TrimSpace(accountNo), strings.ToUpper(strings.TrimSpace(ifsc)), id,
+		strings.TrimSpace(upi), strings.TrimSpace(accountHolder), strings.TrimSpace(bankName), strings.TrimSpace(accountNo), strings.ToUpper(strings.TrimSpace(ifsc)), id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("update tenant payment info: %w", err)
@@ -311,6 +311,12 @@ func GetTenantLedger(db *database.DB, tenantID int64) (*database.TenantLedger, e
 		}
 
 		desc := fmt.Sprintf("Rent %s", bill.BillingMonth)
+		if bill.BillType == "VACATE" {
+			desc = fmt.Sprintf("Vacate Settlement %s", bill.BillingMonth)
+			if bill.VacateDate != "" {
+				desc += fmt.Sprintf(" (%s)", dateOnly(bill.VacateDate))
+			}
+		}
 		if bill.MaintenanceCharge > 0 {
 			desc += " + Maint"
 		}
@@ -343,6 +349,22 @@ func GetTenantLedger(db *database.DB, tenantID int64) (*database.TenantLedger, e
 			},
 			delta: charge,
 		})
+
+		if bill.DepositAdjusted > 0 {
+			rawEntries = append(rawEntries, rawEntry{
+				sortOrder: 2,
+				entry: database.LedgerEntry{
+					ID:          bill.ID,
+					Type:        "deposit",
+					BillNumber:  bill.BillNumber,
+					Month:       bill.BillingMonth,
+					Date:        issueDay,
+					Paid:        bill.DepositAdjusted,
+					Description: "Security deposit adjusted",
+				},
+				delta: -bill.DepositAdjusted,
+			})
+		}
 
 		payments, err := GetPaymentsByBillID(db, bill.ID)
 		if err != nil {
@@ -411,16 +433,16 @@ func boolToInt(b bool) int {
 
 func scanTenant(rows *sql.Rows) (*database.Tenant, error) {
 	var t database.Tenant
-	var phone, email, moveInDate, waterMode sql.NullString
-	var payUPI, payBank, payAcc, payIFSC sql.NullString
+	var phone, email, moveInDate, moveOutDate, waterMode sql.NullString
+	var payUPI, payHolder, payBank, payAcc, payIFSC sql.NullString
 	var propID sql.NullInt64
 	var rent, maint, secDep, openArrear, ebRate, ebLast, waterFixed, waterRate, waterLast sql.NullFloat64
 	var isActive int
 	err := rows.Scan(
 		&t.ID, &t.Name, &phone, &email, &propID, &t.PropertyName,
-		&rent, &maint, &moveInDate, &secDep, &openArrear,
+		&rent, &maint, &moveInDate, &moveOutDate, &secDep, &openArrear,
 		&ebRate, &ebLast, &waterMode, &waterFixed, &waterRate, &waterLast,
-		&payUPI, &payBank, &payAcc, &payIFSC,
+		&payUPI, &payHolder, &payBank, &payAcc, &payIFSC,
 		&isActive, &t.CreatedAt,
 	)
 	if err != nil {
@@ -432,6 +454,7 @@ func scanTenant(rows *sql.Rows) (*database.Tenant, error) {
 	t.Rent = PaiseFromFloat(rent.Float64)
 	t.MaintenanceCharge = PaiseFromFloat(maint.Float64)
 	t.MoveInDate = moveInDate.String
+	t.MoveOutDate = moveOutDate.String
 	t.SecurityDeposit = PaiseFromFloat(secDep.Float64)
 	t.OpeningArrear = PaiseFromFloat(openArrear.Float64)
 	t.EBRate = PaiseFromFloat(ebRate.Float64)
@@ -444,6 +467,7 @@ func scanTenant(rows *sql.Rows) (*database.Tenant, error) {
 	t.WaterRate = PaiseFromFloat(waterRate.Float64)
 	t.WaterLastReading = waterLast.Float64
 	t.PaymentUPI = payUPI.String
+	t.PaymentAccountHolder = payHolder.String
 	t.PaymentBankName = payBank.String
 	t.PaymentAccountNo = payAcc.String
 	t.PaymentIFSC = payIFSC.String
@@ -453,16 +477,16 @@ func scanTenant(rows *sql.Rows) (*database.Tenant, error) {
 
 func scanTenantRow(row *sql.Row) (*database.Tenant, error) {
 	var t database.Tenant
-	var phone, email, moveInDate, waterMode sql.NullString
-	var payUPI, payBank, payAcc, payIFSC sql.NullString
+	var phone, email, moveInDate, moveOutDate, waterMode sql.NullString
+	var payUPI, payHolder, payBank, payAcc, payIFSC sql.NullString
 	var propID sql.NullInt64
 	var rent, maint, secDep, openArrear, ebRate, ebLast, waterFixed, waterRate, waterLast sql.NullFloat64
 	var isActive int
 	err := row.Scan(
 		&t.ID, &t.Name, &phone, &email, &propID, &t.PropertyName,
-		&rent, &maint, &moveInDate, &secDep, &openArrear,
+		&rent, &maint, &moveInDate, &moveOutDate, &secDep, &openArrear,
 		&ebRate, &ebLast, &waterMode, &waterFixed, &waterRate, &waterLast,
-		&payUPI, &payBank, &payAcc, &payIFSC,
+		&payUPI, &payHolder, &payBank, &payAcc, &payIFSC,
 		&isActive, &t.CreatedAt,
 	)
 	if err != nil {
@@ -474,6 +498,7 @@ func scanTenantRow(row *sql.Row) (*database.Tenant, error) {
 	t.Rent = PaiseFromFloat(rent.Float64)
 	t.MaintenanceCharge = PaiseFromFloat(maint.Float64)
 	t.MoveInDate = moveInDate.String
+	t.MoveOutDate = moveOutDate.String
 	t.SecurityDeposit = PaiseFromFloat(secDep.Float64)
 	t.OpeningArrear = PaiseFromFloat(openArrear.Float64)
 	t.EBRate = PaiseFromFloat(ebRate.Float64)
@@ -486,6 +511,7 @@ func scanTenantRow(row *sql.Row) (*database.Tenant, error) {
 	t.WaterRate = PaiseFromFloat(waterRate.Float64)
 	t.WaterLastReading = waterLast.Float64
 	t.PaymentUPI = payUPI.String
+	t.PaymentAccountHolder = payHolder.String
 	t.PaymentBankName = payBank.String
 	t.PaymentAccountNo = payAcc.String
 	t.PaymentIFSC = payIFSC.String

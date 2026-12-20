@@ -93,19 +93,20 @@ func TestCRUDTenant(t *testing.T) {
 
 	// Omit is_active -> should default to true! Optional owner UPI & bank details.
 	res := POSTJSON(t, server, "/api/tenants", map[string]interface{}{
-		"name":               "Ramesh Kumar",
-		"phone":              "9876543210",
-		"email":              "ramesh@example.com",
-		"property_id":        prop.ID,
-		"rent":               500000,
-		"payment_upi":        "owner@upi",
-		"payment_bank_name":  "SBI",
-		"payment_account_no": "1234567890",
-		"payment_ifsc":       "sbin0001234",
+		"name":                   "Ramesh Kumar",
+		"phone":                  "9876543210",
+		"email":                  "ramesh@example.com",
+		"property_id":            prop.ID,
+		"rent":                   500000,
+		"payment_upi":            "owner@upi",
+		"payment_account_holder": "Ramesh Landlord",
+		"payment_bank_name":      "SBI",
+		"payment_account_no":     "1234567890",
+		"payment_ifsc":           "sbin0001234",
 	})
 	var tenant database.Tenant
 	requireCreated(t, res, &tenant)
-	if tenant.Name != "Ramesh Kumar" || !tenant.IsActive || tenant.PaymentUPI != "owner@upi" || tenant.PaymentIFSC != "SBIN0001234" {
+	if tenant.Name != "Ramesh Kumar" || !tenant.IsActive || tenant.PaymentUPI != "owner@upi" || tenant.PaymentAccountHolder != "Ramesh Landlord" || tenant.PaymentIFSC != "SBIN0001234" {
 		t.Fatalf("unexpected tenant: %+v", tenant)
 	}
 
@@ -160,15 +161,15 @@ func TestBillLifecycleAndEdit(t *testing.T) {
 		t.Fatalf("expected status SENT, got %s", sentBill.Status)
 	}
 
-	// Update bill with numeric JSON fields + EB & water unit calculation.
+	// Update bill with paise JSON fields + EB & water unit calculation.
 	putBody, _ := json.Marshal(map[string]interface{}{
-		"rent":            5500.0,
+		"rent":            550000,
 		"eb_prev_reading": 100.0,
 		"eb_curr_reading": 150.0,
-		"eb_rate":         8.0,
+		"eb_rate":         800,
 		"water_mode":      "fixed",
-		"water_amount":    200.0,
-		"discount_amount": 500.0,
+		"water_amount":    20000,
+		"discount_amount": 50000,
 		"notes":           "adjusted",
 	})
 	putReq, _ := http.NewRequest(http.MethodPut, server.URL+"/api/bills/"+jsonID(bill.ID), bytes.NewReader(putBody))
@@ -508,6 +509,69 @@ func TestExtraChargeOptionalAPI(t *testing.T) {
 	requireOK(t, getBillRes, &updated)
 	if updated.ExtraCharge != 30000 || updated.ExtraChargeNote != "Late fee (7d)" || updated.TotalAmount != 630000 || updated.PaidAmount != 630000 || updated.Status != "PAID" {
 		t.Fatalf("unexpected updated bill after payment with extra charge: %+v", updated)
+	}
+}
+
+func TestTenantVacatePreviewAndCreateAPI(t *testing.T) {
+	server, _ := setupTestServer(t)
+	defer server.Close()
+
+	propRes := POSTJSON(t, server, "/api/properties", map[string]interface{}{
+		"name":         "Palm Residency",
+		"default_rent": 900000,
+	})
+	var prop database.Property
+	requireCreated(t, propRes, &prop)
+
+	tenRes := POSTJSON(t, server, "/api/tenants", map[string]interface{}{
+		"name":             "Karthik",
+		"property_id":      prop.ID,
+		"rent":             900000,
+		"security_deposit": 1500000,
+		"move_in_date":     "2026-01-01",
+		"eb_rate":          700,
+		"eb_last_reading":  200,
+	})
+	var ten database.Tenant
+	requireCreated(t, tenRes, &ten)
+
+	// Preview vacate on 2026-11-10 (10/30 of 900000 = 300000).
+	prevRes := GET(t, server, "/api/tenants/"+jsonID(ten.ID)+"/vacate/preview?vacate_date=2026-11-10")
+	var preview database.VacateBillPreview
+	requireOK(t, prevRes, &preview)
+	if preview.ProratedRent != 300000 || preview.DepositAdjusted != 300000 || preview.DepositRefund != 1200000 {
+		t.Fatalf("unexpected vacate preview: %+v", preview)
+	}
+
+	// Create vacate bill via POST (omitting apply_deposit & deactivate_tenant should default to true).
+	vacRes := POSTJSON(t, server, "/api/tenants/"+jsonID(ten.ID)+"/vacate", map[string]interface{}{
+		"vacate_date":     "2026-11-10",
+		"rent":            300000,
+		"eb_prev_reading": 200,
+		"eb_curr_reading": 250,
+		"eb_rate":         700,
+	})
+	var vacResp struct {
+		Bill   database.Bill   `json:"bill"`
+		Tenant database.Tenant `json:"tenant"`
+	}
+	requireCreated(t, vacRes, &vacResp)
+	// Gross = 300000 + (50 * 700 = 35000) = 335000; Deposit 1500000 -> Refund 1165000; Net 0 (PAID).
+	if vacResp.Bill.BillType != "VACATE" || vacResp.Bill.DepositAdjusted != 335000 || vacResp.Bill.DepositRefund != 1165000 || vacResp.Bill.Status != "PAID" {
+		t.Fatalf("unexpected vacate bill response: %+v", vacResp.Bill)
+	}
+	if vacResp.Tenant.IsActive || vacResp.Tenant.MoveOutDate != "2026-11-10" {
+		t.Fatalf("expected deactivated tenant with move_out_date, got %+v", vacResp.Tenant)
+	}
+
+	// Duplicate vacate in same month -> 409 Conflict.
+	dupRes := POSTJSON(t, server, "/api/tenants/"+jsonID(ten.ID)+"/vacate", map[string]interface{}{
+		"vacate_date": "2026-11-12",
+		"rent":        300000,
+	})
+	if dupRes.StatusCode != http.StatusConflict {
+		b, _ := io.ReadAll(dupRes.Body)
+		t.Fatalf("expected 409 conflict, got %d: %s", dupRes.StatusCode, string(b))
 	}
 }
 

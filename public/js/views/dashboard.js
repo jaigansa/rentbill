@@ -90,7 +90,10 @@ var AppDashboard = window.AppDashboard = (() => {
   function isEligibleForMonth(tenant, ym) {
     if (!tenant || !tenant.is_active) return false;
     const moveMonth = String(tenant.move_in_date || '').trim().slice(0, 7);
-    return !moveMonth || moveMonth <= ym;
+    if (moveMonth && moveMonth > ym) return false;
+    const moveOutMonth = String(tenant.move_out_date || '').trim().slice(0, 7);
+    if (moveOutMonth && moveOutMonth < ym) return false;
+    return true;
   }
 
   function effectiveRent(t) {

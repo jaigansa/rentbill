@@ -810,3 +810,203 @@ func TestDashboardUnbilledRespectsMoveInAndPrevCycle(t *testing.T) {
 		t.Fatalf("expected 0 unbilled tenants after billing %s, got %d", prevMonth, summaryAfter.UnbilledTenants)
 	}
 }
+
+func TestVacateBillDepositRefundAndDeactivate(t *testing.T) {
+	db := setupTestDB(t)
+
+	prop, err := queries.CreateProperty(db, "Sunrise Villa", "Main St", 1000000)
+	if err != nil {
+		t.Fatalf("create prop: %v", err)
+	}
+	ten, err := queries.CreateTenant(db, "Priya", "9999999999", "p@example.com", prop.ID, 1000000, "2026-01-01", 2000000, 0, true)
+	if err != nil {
+		t.Fatalf("create tenant: %v", err)
+	}
+	if _, err := queries.UpdateTenantUtilities(db, ten.ID, 800, 100, "fixed", 20000, 0, 0); err != nil {
+		t.Fatalf("update utilities: %v", err)
+	}
+	if _, err := queries.UpdateTenantMaintenance(db, ten.ID, 50000); err != nil {
+		t.Fatalf("update maintenance: %v", err)
+	}
+
+	// Add an active credit note to verify credit notes + deposit both work cleanly.
+	if _, err := queries.CreateCreditNote(db, ten.ID, prop.ID, nil, 100000, "Overpayment credit", "2026-11-10"); err != nil {
+		t.Fatalf("create credit note: %v", err)
+	}
+
+	// Preview vacate on 2026-11-15 (15/30 days = Rs.5,000.00 prorated rent).
+	preview, err := queries.GetVacateBillPreview(db, ten.ID, "2026-11-15")
+	if err != nil {
+		t.Fatalf("GetVacateBillPreview: %v", err)
+	}
+	if preview.DaysStayed != 15 || preview.DaysInMonth != 30 {
+		t.Fatalf("unexpected days: %d/%d", preview.DaysStayed, preview.DaysInMonth)
+	}
+	if preview.ProratedRent != 500000 {
+		t.Fatalf("expected prorated rent 500000, got %d", preview.ProratedRent)
+	}
+	if preview.GrossDue != 570000 { // 5000 + 500 maint + 200 water
+		t.Fatalf("expected gross due 570000, got %d", preview.GrossDue)
+	}
+	if preview.DepositAdjusted != 470000 || preview.DepositRefund != 1530000 || preview.NetPayable != 0 {
+		t.Fatalf("unexpected deposit settlement in preview: %+v", preview)
+	}
+
+	// Create vacate bill with final EB reading (100 -> 150 = 50u * Rs.8 = Rs.400) + Rs.1,500 painting deduction.
+	// Gross = 5000 + 500 + 400 + 200 + 1500 = Rs.7,600 (760000)
+	// After credit note (100000) = 660000
+	// Deposit = 2000000 -> DepositAdjusted = 660000, DepositRefund = 1340000, TotalAmount = 0 (PAID).
+	bill, updatedTen, err := queries.CreateVacateBill(db, ten.ID, database.VacateBillRequest{
+		VacateDate:       "2026-11-15",
+		Rent:             500000,
+		ApplyDeposit:     true,
+		DeactivateTenant: true,
+		Notes:            "Final settlement",
+		UtilityCharges: database.UtilityCharges{
+			MaintenanceCharge: 50000,
+			EBPrevReading:     100,
+			EBCurrReading:     150,
+			EBRate:            800,
+			WaterMode:         "fixed",
+			WaterAmount:       20000,
+			ExtraCharge:       150000,
+			ExtraChargeNote:   "Painting & cleaning",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateVacateBill: %v", err)
+	}
+	if bill.BillType != "VACATE" || bill.VacateDate != "2026-11-15" {
+		t.Fatalf("expected VACATE bill type and date, got %+v", bill)
+	}
+	if len(bill.BillNumber) < 3 || bill.BillNumber[:3] != "VS-" {
+		t.Fatalf("expected VS- prefix, got %s", bill.BillNumber)
+	}
+	if bill.DepositAdjusted != 660000 || bill.DepositRefund != 1340000 || bill.TotalAmount != 0 || bill.Status != "PAID" {
+		t.Fatalf("unexpected settlement totals: %+v", bill)
+	}
+	if updatedTen.IsActive || updatedTen.MoveOutDate != "2026-11-15" || updatedTen.EBLastReading != 150 {
+		t.Fatalf("unexpected updated tenant: %+v", updatedTen)
+	}
+
+	// Duplicate vacate bill for same month must fail.
+	if _, _, err := queries.CreateVacateBill(db, ten.ID, database.VacateBillRequest{
+		VacateDate:   "2026-11-20",
+		Rent:         500000,
+		ApplyDeposit: true,
+	}); err != queries.ErrDuplicateVacateBill {
+		t.Fatalf("expected ErrDuplicateVacateBill, got %v", err)
+	}
+
+	// Editing the vacate bill must preserve deposit_adjusted in total_amount.
+	edited, err := queries.UpdateBill(db, bill.ID, 500000, 0, 0, bill.DueDate, "Updated", database.UtilityCharges{
+		MaintenanceCharge: 50000,
+		EBPrevReading:     100,
+		EBCurrReading:     150,
+		EBRate:            800,
+		WaterMode:         "fixed",
+		WaterAmount:       20000,
+		ExtraCharge:       200000,
+		ExtraChargeNote:   "Painting & repair",
+	})
+	if err != nil {
+		t.Fatalf("UpdateBill on vacate bill: %v", err)
+	}
+	// Gross = 5000+500+400+200+2000 = 8100 (810000); minus deposit_adjusted (660000) = 150000.
+	if edited.TotalAmount != 150000 || edited.DepositAdjusted != 660000 {
+		t.Fatalf("expected preserved deposit_adjusted=660000 total=150000, got %+v", edited)
+	}
+
+	// Backup round-trip must preserve vacate columns.
+	exported, err := queries.ExportBackup(db)
+	if err != nil {
+		t.Fatalf("ExportBackup: %v", err)
+	}
+	db2 := setupTestDB(t)
+	if err := queries.RestoreBackup(db2, exported); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	restoredBill, err := queries.GetBillByID(db2, bill.ID)
+	if err != nil {
+		t.Fatalf("GetBillByID restored: %v", err)
+	}
+	if restoredBill.BillType != "VACATE" || restoredBill.VacateDate != "2026-11-15" || restoredBill.DepositAdjusted != 660000 || restoredBill.DepositRefund != 1340000 {
+		t.Fatalf("restored vacate bill mismatch: %+v", restoredBill)
+	}
+	restoredTen, err := queries.GetTenantByID(db2, ten.ID)
+	if err != nil {
+		t.Fatalf("GetTenantByID restored: %v", err)
+	}
+	if restoredTen.MoveOutDate != "2026-11-15" || restoredTen.IsActive {
+		t.Fatalf("restored tenant mismatch: %+v", restoredTen)
+	}
+}
+
+func TestVacateBillSameMonthAsMonthlyAndKeepActiveSkipsFutureBatch(t *testing.T) {
+	db := setupTestDB(t)
+
+	prop, _ := queries.CreateProperty(db, "Maple Court", "", 800000)
+	ten, _ := queries.CreateTenant(db, "Arjun", "8888888888", "", prop.ID, 800000, "2026-01-01", 500000, 0, true)
+
+	// Existing unpaid monthly bill for 2026-11 (Rs.8,000).
+	monthly, err := queries.CreateBill(db, ten.ID, prop.ID, "2026-11", "2026-11-01", "2026-11-05", 800000, 0, 0, "")
+	if err != nil {
+		t.Fatalf("create monthly bill: %v", err)
+	}
+
+	// Vacate in SAME month (2026-11-20), keep tenant active until balance paid.
+	// Previous balance carries the unpaid Rs.8,000 monthly bill + Rs.1,000 damage = Rs.9,000 gross.
+	// Deposit Rs.5,000 adjusted -> Net payable Rs.4,000 (DRAFT).
+	vacBill, updatedTen, err := queries.CreateVacateBill(db, ten.ID, database.VacateBillRequest{
+		VacateDate:       "2026-11-20",
+		Rent:             0,
+		ApplyDeposit:     true,
+		DeactivateTenant: false,
+		UtilityCharges: database.UtilityCharges{
+			ExtraCharge:     100000,
+			ExtraChargeNote: "Repair",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateVacateBill same month: %v", err)
+	}
+	if vacBill.PreviousBalance != 800000 || vacBill.DepositAdjusted != 500000 || vacBill.DepositRefund != 0 || vacBill.TotalAmount != 400000 {
+		t.Fatalf("unexpected vacate bill with carried monthly bill: %+v", vacBill)
+	}
+	if !updatedTen.IsActive || updatedTen.MoveOutDate != "2026-11-20" {
+		t.Fatalf("expected tenant active with move_out_date set, got %+v", updatedTen)
+	}
+
+	// Monthly bill must be marked carried to vacate bill.
+	mAfter, _ := queries.GetBillByID(db, monthly.ID)
+	if mAfter.CarriedToBillID == nil || *mAfter.CarriedToBillID != vacBill.ID {
+		t.Fatalf("expected monthly bill carried to vacate bill %d, got %+v", vacBill.ID, mAfter)
+	}
+
+	// Next month batch preview (2026-12) must skip vacated tenant even though is_active = 1.
+	previewItems, err := queries.GetBatchBillPreview(db, "2026-12")
+	if err != nil {
+		t.Fatalf("GetBatchBillPreview 2026-12: %v", err)
+	}
+	if len(previewItems) != 0 {
+		t.Fatalf("expected vacated tenant skipped in next month preview, got %+v", previewItems)
+	}
+
+	// Ledger outstanding must equal net payable (400000).
+	ledger, err := queries.GetTenantLedger(db, ten.ID)
+	if err != nil {
+		t.Fatalf("GetTenantLedger: %v", err)
+	}
+	if ledger.Outstanding != 400000 {
+		t.Fatalf("expected ledger outstanding 400000, got %d", ledger.Outstanding)
+	}
+
+	// Deleting the vacate bill clears move_out_date.
+	if err := queries.DeleteBill(db, vacBill.ID); err != nil {
+		t.Fatalf("DeleteBill vacate: %v", err)
+	}
+	afterDelTen, _ := queries.GetTenantByID(db, ten.ID)
+	if afterDelTen.MoveOutDate != "" {
+		t.Fatalf("expected move_out_date cleared after deleting vacate bill, got %q", afterDelTen.MoveOutDate)
+	}
+}

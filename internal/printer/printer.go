@@ -38,6 +38,8 @@ type ReceiptData struct {
 	TenantPhone         string
 	BillNumber          string
 	BillingMonth        string
+	BillType            string
+	VacateDate          string
 	IssueDate           string
 	DueDate             string
 	Rent                float64
@@ -57,6 +59,8 @@ type ReceiptData struct {
 	ExtraChargeNote     string
 	PreviousBalance     float64
 	DiscountAmount      float64
+	DepositAdjusted     float64
+	DepositRefund       float64
 	TotalAmount         float64
 	PaidAmount          float64
 	Status              string
@@ -127,7 +131,11 @@ func BuildReceipt(data ReceiptData, paperWidth int) []byte {
 	// Header (centered, bold).
 	b = append(b, ESC, Align, 1)
 	b = append(b, ESC, Bold, 1)
-	b = appendLine(b, "RENTBILL RECEIPT")
+	if strings.EqualFold(data.BillType, "VACATE") {
+		b = appendLine(b, "VACATE SETTLEMENT")
+	} else {
+		b = appendLine(b, "RENTBILL RECEIPT")
+	}
 	b = append(b, ESC, Bold, 0)
 	if data.LandlordName != "" {
 		b = appendLine(b, truncateStr(data.LandlordName, charsPerLine))
@@ -148,6 +156,9 @@ func BuildReceipt(data ReceiptData, paperWidth int) []byte {
 
 	b = appendLine(b, truncateStr("Bill #:   "+data.BillNumber, charsPerLine))
 	b = appendLine(b, truncateStr("Rent For: "+formatShortMonth(data.BillingMonth), charsPerLine))
+	if strings.EqualFold(data.BillType, "VACATE") && data.VacateDate != "" {
+		b = appendLine(b, truncateStr("Vacate:   "+formatShortDate(data.VacateDate), charsPerLine))
+	}
 	b = appendLine(b, truncateStr("Due Date: "+formatShortDate(data.DueDate), charsPerLine))
 	b = appendLine(b, truncateStr("Status:   "+formatReceiptStatus(data.Status), charsPerLine))
 	b = appendLine(b, strings.Repeat("-", charsPerLine))
@@ -182,12 +193,20 @@ func BuildReceipt(data ReceiptData, paperWidth int) []byte {
 	if data.DiscountAmount > 0 {
 		b = appendLine(b, fmtRightLeft("Discount", "-"+FormatINRPlain(data.DiscountAmount), charsPerLine))
 	}
+	if data.DepositAdjusted > 0 {
+		b = appendLine(b, fmtRightLeft("Deposit Adjusted", "-"+FormatINRPlain(data.DepositAdjusted), charsPerLine))
+	}
 	b = appendLine(b, strings.Repeat("-", charsPerLine))
 
 	b = append(b, ESC, Bold, 1)
 	b = appendLine(b, fmtRightLeft("Total Due", FormatINRPlain(data.TotalAmount), charsPerLine))
 	b = append(b, ESC, Bold, 0)
 	b = appendWrappedLine(b, "Amount in words: "+amount.AmountInWords(data.TotalAmount), charsPerLine)
+	if data.DepositRefund > 0 {
+		b = append(b, ESC, Bold, 1)
+		b = appendLine(b, fmtRightLeft("Deposit Refund", FormatINRPlain(data.DepositRefund), charsPerLine))
+		b = append(b, ESC, Bold, 0)
+	}
 
 	displayPaid := math.Round(data.PaidAmount*100) / 100
 	var balance float64
@@ -309,7 +328,7 @@ func appendUtilityBreakdown(b []byte, prev, curr, units, rate float64, charsPerL
 		b = appendLine(b, truncateStr(fmt.Sprintf("  Meter: %s -> %s", formatCompactNum(prev), formatCompactNum(curr)), charsPerLine))
 	}
 	if units > 0 {
-		b = appendLine(b, truncateStr(fmt.Sprintf("  Units: %su x Rs.%.2f/u", formatCompactNum(units), rate), charsPerLine))
+		b = appendLine(b, truncateStr(fmt.Sprintf("  Units: %su x %s/u", formatCompactNum(units), FormatINRPlain(rate)), charsPerLine))
 	}
 	return b
 }
@@ -390,11 +409,14 @@ func fmtRightLeft(left, right string, width int) string {
 
 // FormatINRPlain formats a float as "Rs. X,XX,XXX.XX" ASCII for thermal printers.
 func FormatINRPlain(v float64) string {
+	v = math.Round(v*100) / 100
+	if v == 0 {
+		v = 0
+	}
 	neg := v < 0
 	if neg {
 		v = -v
 	}
-	v = math.Round(v*100) / 100
 	s := strconv.FormatFloat(v, 'f', 2, 64)
 	parts := strings.SplitN(s, ".", 2)
 	intPart := parts[0]

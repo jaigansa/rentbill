@@ -148,7 +148,7 @@ var AppBills = window.AppBills = (() => {
               </label>
               <label class="batch-mini-field">
                 <span>Rate ₹/u</span>
-                <input type="number" id="eb-rate-${tid}" class="form-input batch-input" value="${item.eb_rate || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="eb-rate-${tid}" class="form-input batch-input" value="${API.paiseToRupees(item.eb_rate || 0)}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
               </label>
             </div>
           </div>
@@ -167,7 +167,7 @@ var AppBills = window.AppBills = (() => {
             <div id="w-fixed-wrap-${tid}" style="display:${wm === 'fixed' ? 'block' : 'none'};">
               <label class="batch-mini-field">
                 <span>Fixed Amount ₹</span>
-                <input type="number" id="w-fixed-${tid}" class="form-input batch-input" value="${item.water_fixed || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="w-fixed-${tid}" class="form-input batch-input" value="${API.paiseToRupees(item.water_fixed || 0)}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
               </label>
             </div>
             <div id="w-unit-wrap-${tid}" class="batch-input-row-3" style="display:${wm === 'unit' ? 'grid' : 'none'};">
@@ -181,7 +181,7 @@ var AppBills = window.AppBills = (() => {
               </label>
               <label class="batch-mini-field">
                 <span>Rate ₹/u</span>
-                <input type="number" id="w-rate-${tid}" class="form-input batch-input" value="${item.water_rate || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="w-rate-${tid}" class="form-input batch-input" value="${API.paiseToRupees(item.water_rate || 0)}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
               </label>
             </div>
           </div>
@@ -193,7 +193,7 @@ var AppBills = window.AppBills = (() => {
             <div class="batch-input-row-3">
               <label class="batch-mini-field">
                 <span>Maint ₹</span>
-                <input type="number" id="maint-${tid}" class="form-input batch-input" value="${item.maintenance_charge || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="maint-${tid}" class="form-input batch-input" value="${API.paiseToRupees(item.maintenance_charge || 0)}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
               </label>
               <label class="batch-mini-field">
                 <span>Discount ₹</span>
@@ -261,7 +261,9 @@ var AppBills = window.AppBills = (() => {
     const extraCharge = round2(parseFloat(document.getElementById(`extra-${tid}`)?.value) || 0);
     const extraChargeNote = (document.getElementById(`extra-note-${tid}`)?.value || '').trim();
     const discount = parseFloat(document.getElementById(`disc-${tid}`)?.value) || 0;
-    const total = Math.max(0, round2((item.rent || 0) + maintenanceCharge + ebAmount + waterAmount + extraCharge + (item.previous_balance || 0) - discount));
+    const itemRent = API.paiseToRupees(item.rent || 0);
+    const itemPrev = API.paiseToRupees(item.previous_balance || 0);
+    const total = Math.max(0, round2(itemRent + maintenanceCharge + ebAmount + waterAmount + extraCharge + itemPrev - discount));
     return {
       maintenanceCharge,
       ebPrev, ebCurr, ebUnits, ebRate, ebAmount, ebError,
@@ -283,7 +285,7 @@ var AppBills = window.AppBills = (() => {
       ebInfo.style.color = 'var(--danger)';
       if (ebCurrInput) ebCurrInput.classList.add('is-invalid');
     } else {
-      ebInfo.textContent = `${v.ebUnits} u = ${API.formatINR(v.ebAmount)}`;
+      ebInfo.textContent = `${v.ebUnits} u = ${API.formatRupees(v.ebAmount)}`;
       ebInfo.style.color = 'var(--text-muted)';
       if (ebCurrInput) ebCurrInput.classList.remove('is-invalid');
     }
@@ -296,12 +298,12 @@ var AppBills = window.AppBills = (() => {
         wInfo.style.color = 'var(--danger)';
         if (wCurrInput) wCurrInput.classList.add('is-invalid');
       } else {
-        wInfo.textContent = `${v.waterUnits} u = ${API.formatINR(v.waterAmount)}`;
+        wInfo.textContent = `${v.waterUnits} u = ${API.formatRupees(v.waterAmount)}`;
         wInfo.style.color = 'var(--text-muted)';
         if (wCurrInput) wCurrInput.classList.remove('is-invalid');
       }
     } else {
-      wInfo.textContent = `Fixed: ${API.formatINR(v.waterAmount)}`;
+      wInfo.textContent = `Fixed: ${API.formatRupees(v.waterAmount)}`;
       wInfo.style.color = 'var(--text-muted)';
       if (wCurrInput) wCurrInput.classList.remove('is-invalid');
     }
@@ -309,7 +311,7 @@ var AppBills = window.AppBills = (() => {
     const card = document.getElementById(`batch-item-${tid}`);
     if (card) card.classList.toggle('is-invalid', v.ebError || v.waterError);
 
-    document.getElementById(`prev-total-${tid}`).textContent = API.formatINR(v.total);
+    document.getElementById(`prev-total-${tid}`).textContent = API.formatRupees(v.total);
     updateBatchSummary();
   }
 
@@ -340,7 +342,7 @@ var AppBills = window.AppBills = (() => {
       } else {
         const parts = [`${selectedCount}/${readyItems.length} ready selected`];
         if (billedCount > 0) parts.push(`${billedCount} already billed`);
-        parts.push(`Batch Total: ${API.formatINR(totalDue)}`);
+        parts.push(`Batch Total: ${API.formatRupees(totalDue)}`);
         summaryEl.textContent = parts.join(' · ');
       }
     }
@@ -394,21 +396,21 @@ var AppBills = window.AppBills = (() => {
     return {
       tenant_id: item.tenant_id,
       rent: item.rent || 0,
-      maintenance_charge: v.maintenanceCharge,
+      maintenance_charge: API.rupeesToPaise(v.maintenanceCharge),
       eb_prev_reading: v.ebPrev,
       eb_curr_reading: v.ebCurr,
       eb_units: v.ebUnits,
-      eb_rate: v.ebRate,
-      eb_amount: v.ebAmount,
+      eb_rate: API.rupeesToPaise(v.ebRate),
+      eb_amount: API.rupeesToPaise(v.ebAmount),
       water_mode: v.waterMode,
       water_prev_reading: v.waterPrev,
       water_curr_reading: v.waterCurr,
       water_units: v.waterUnits,
-      water_rate: v.waterRate,
-      water_amount: v.waterAmount,
-      extra_charge: v.extraCharge,
+      water_rate: API.rupeesToPaise(v.waterRate),
+      water_amount: API.rupeesToPaise(v.waterAmount),
+      extra_charge: API.rupeesToPaise(v.extraCharge),
       extra_charge_note: v.extraChargeNote,
-      discount_amount: v.discount,
+      discount_amount: API.rupeesToPaise(v.discount),
       notes: '',
     };
   }
@@ -539,6 +541,10 @@ var AppBills = window.AppBills = (() => {
       if (b.water_amount > 0) extras.push(`Water ${API.formatINR(b.water_amount)}`);
       if (b.extra_charge > 0) extras.push(`${b.extra_charge_note || 'Late Fee'} ${API.formatINR(b.extra_charge)}`);
       if (b.previous_balance > 0) extras.push(`Arr ${API.formatINR(b.previous_balance)}`);
+      if (b.deposit_adjusted > 0) extras.push(`Dep -${API.formatINR(b.deposit_adjusted)}`);
+      const vacateTag = b.bill_type === 'VACATE'
+        ? ` <span class="status-badge status-VACATE" style="font-size:0.65rem;padding:0.1rem 0.4rem;">VACATE</span>`
+        : '';
 
       const actions = [
         { label: 'View', icon: 'eye', tone: 'view', onClick: () => viewBill(b.id) },
@@ -554,7 +560,7 @@ var AppBills = window.AppBills = (() => {
 
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td><code>${escapeHtml(b.bill_number)}</code></td>
+        <td><code>${escapeHtml(b.bill_number)}</code>${vacateTag}</td>
         <td>
           <strong>${escapeHtml(b.tenant_name || ('Tenant #' + b.tenant_id))}</strong>
           <div style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(b.property_name || '')}</div>
@@ -609,10 +615,10 @@ var AppBills = window.AppBills = (() => {
       const prop = props.find((p) => p.id === t.property_id);
       if (prop) rent = prop.default_rent || 0;
     }
-    document.getElementById('nb-rent').value = rent;
-    document.getElementById('nb-maint').value = t.maintenance_charge || 0;
+    document.getElementById('nb-rent').value = API.paiseToRupees(rent);
+    document.getElementById('nb-maint').value = API.paiseToRupees(t.maintenance_charge || 0);
 
-    const ebRate = t.eb_rate > 0 ? t.eb_rate : (parseFloat(cachedSettings.default_eb_rate) || 0);
+    const ebRate = t.eb_rate > 0 ? API.paiseToRupees(t.eb_rate) : (parseFloat(cachedSettings.default_eb_rate) || 0);
     document.getElementById('nb-eb-prev').value = t.eb_last_reading || 0;
     document.getElementById('nb-eb-curr').value = '';
     document.getElementById('nb-eb-rate').value = ebRate;
@@ -620,8 +626,8 @@ var AppBills = window.AppBills = (() => {
     document.getElementById('nb-eb-units-info').textContent = 'Units: 0';
 
     const wMode = t.water_mode || cachedSettings.default_water_mode || 'fixed';
-    const wFixed = t.water_fixed > 0 ? t.water_fixed : (parseFloat(cachedSettings.default_water_fixed) || 0);
-    const wRate = t.water_rate > 0 ? t.water_rate : (parseFloat(cachedSettings.default_water_rate) || 0);
+    const wFixed = t.water_fixed > 0 ? API.paiseToRupees(t.water_fixed) : (parseFloat(cachedSettings.default_water_fixed) || 0);
+    const wRate = t.water_rate > 0 ? API.paiseToRupees(t.water_rate) : (parseFloat(cachedSettings.default_water_rate) || 0);
     document.getElementById('nb-water-mode').value = wMode;
     document.getElementById('nb-water-prev').value = t.water_last_reading || 0;
     document.getElementById('nb-water-curr').value = '';
@@ -631,9 +637,9 @@ var AppBills = window.AppBills = (() => {
 
     try {
       const ledger = await API.getTenantLedger(tid);
-      document.getElementById('nb-prev').value = ledger.outstanding || 0;
+      document.getElementById('nb-prev').value = API.paiseToRupees(ledger.outstanding || 0);
     } catch (_) {
-      document.getElementById('nb-prev').value = t.opening_arrear || 0;
+      document.getElementById('nb-prev').value = API.paiseToRupees(t.opening_arrear || 0);
     }
     recalcNewBillTotals();
   }
@@ -706,28 +712,28 @@ var AppBills = window.AppBills = (() => {
     const extra = parseFloat(document.getElementById('nb-extra').value) || 0;
     const disc = parseFloat(document.getElementById('nb-disc').value) || 0;
     const total = Math.max(0, round2(rent + maint + eb + water + prev + extra - disc));
-    document.getElementById('nb-total-preview').textContent = API.formatINR(total);
+    document.getElementById('nb-total-preview').textContent = API.formatRupees(total);
   }
 
   async function createSingleBill() {
     const tenant_id = parseInt(document.getElementById('nb-tenant').value);
     const t = cachedTenants.find((x) => x.id === tenant_id);
     const billing_month = document.getElementById('nb-month').value;
-    const rent = parseFloat(document.getElementById('nb-rent').value) || 0;
-    const maintenance_charge = parseFloat(document.getElementById('nb-maint').value) || 0;
+    const rent = API.rupeesToPaise(document.getElementById('nb-rent').value);
+    const maintenance_charge = API.rupeesToPaise(document.getElementById('nb-maint').value);
     const eb_prev_reading = parseFloat(document.getElementById('nb-eb-prev').value) || 0;
     const eb_curr_reading = parseFloat(document.getElementById('nb-eb-curr').value) || 0;
-    const eb_rate = parseFloat(document.getElementById('nb-eb-rate').value) || 0;
-    const eb_amount = parseFloat(document.getElementById('nb-eb-amount').value) || 0;
+    const eb_rate = API.rupeesToPaise(document.getElementById('nb-eb-rate').value);
+    const eb_amount = API.rupeesToPaise(document.getElementById('nb-eb-amount').value);
     const water_mode = document.getElementById('nb-water-mode').value || 'fixed';
     const water_prev_reading = parseFloat(document.getElementById('nb-water-prev').value) || 0;
     const water_curr_reading = parseFloat(document.getElementById('nb-water-curr').value) || 0;
-    const water_rate = parseFloat(document.getElementById('nb-water-rate').value) || 0;
-    const water_amount = parseFloat(document.getElementById('nb-water-amount').value) || 0;
-    const previous_balance = parseFloat(document.getElementById('nb-prev').value) || 0;
-    const extra_charge = parseFloat(document.getElementById('nb-extra').value) || 0;
+    const water_rate = API.rupeesToPaise(document.getElementById('nb-water-rate').value);
+    const water_amount = API.rupeesToPaise(document.getElementById('nb-water-amount').value);
+    const previous_balance = API.rupeesToPaise(document.getElementById('nb-prev').value);
+    const extra_charge = API.rupeesToPaise(document.getElementById('nb-extra').value);
     const extra_charge_note = document.getElementById('nb-extra-note').value.trim();
-    const discount_amount = parseFloat(document.getElementById('nb-disc').value) || 0;
+    const discount_amount = API.rupeesToPaise(document.getElementById('nb-disc').value);
     const due_date = document.getElementById('nb-due').value;
     const notes = document.getElementById('nb-notes').value.trim();
 
@@ -786,10 +792,14 @@ var AppBills = window.AppBills = (() => {
 
   function renderBillDetail(bill, payments, settings, tenant = null) {
     const balance = bill.carried_to_bill_id ? 0 : Math.max(0, (bill.total_amount || 0) - (bill.paid_amount || 0));
-    document.getElementById('bd-title').textContent = `Bill ${bill.bill_number}`;
+    const isVacate = bill.bill_type === 'VACATE';
+    document.getElementById('bd-title').textContent = isVacate
+      ? `Vacate Settlement ${bill.bill_number}`
+      : `Bill ${bill.bill_number}`;
 
     const upi = (tenant && tenant.payment_upi) ? tenant.payment_upi : (settings.landlord_upi || '');
     const bankParts = [];
+    if (tenant && tenant.payment_account_holder) bankParts.push('A/C Name: ' + tenant.payment_account_holder);
     if (tenant && tenant.payment_bank_name) bankParts.push(tenant.payment_bank_name);
     if (tenant && tenant.payment_account_no) bankParts.push('A/C: ' + tenant.payment_account_no);
     if (tenant && tenant.payment_ifsc) bankParts.push('IFSC: ' + tenant.payment_ifsc);
@@ -851,8 +861,9 @@ var AppBills = window.AppBills = (() => {
             <div class="invoice-meta">Property: ${escapeHtml(bill.property_name || ('#' + bill.property_id))}</div>
           </div>
           <div style="text-align:right;">
-            <div><code>${escapeHtml(bill.bill_number)}</code></div>
-            <div class="invoice-meta">Rent For: <strong>${escapeHtml(formatShortMonth(bill.billing_month))}</strong></div>
+            <div><code>${escapeHtml(bill.bill_number)}</code>${isVacate ? ` <span class="status-badge status-VACATE">VACATE</span>` : ''}</div>
+            <div class="invoice-meta">${isVacate ? 'Settlement For' : 'Rent For'}: <strong>${escapeHtml(formatShortMonth(bill.billing_month))}</strong></div>
+            ${isVacate && bill.vacate_date ? `<div class="invoice-meta">Vacate Date: <strong>${escapeHtml(formatShortDate(bill.vacate_date))}</strong></div>` : ''}
             <div class="invoice-meta">Issue: ${escapeHtml(formatShortDate(bill.issue_date))} | Due: <strong>${escapeHtml(formatShortDate(bill.due_date))}</strong></div>
             <div class="invoice-meta" style="margin-top:0.35rem;">Status: <span class="status-badge status-${escapeHtml(bill.status)}">${escapeHtml(displayStatus)}</span></div>
           </div>
@@ -865,8 +876,10 @@ var AppBills = window.AppBills = (() => {
         ${bill.extra_charge > 0 ? `<div class="invoice-row"><span>${escapeHtml(bill.extra_charge_note || 'Late Fee / Extra Charge')}</span><span class="amount-inr">${API.formatINR(bill.extra_charge)}</span></div>` : ''}
         <div class="invoice-row"><span>Previous Balance / Arrears</span><span class="amount-inr">${API.formatINR(bill.previous_balance)}</span></div>
         <div class="invoice-row"><span>Discount</span><span class="amount-inr">-${API.formatINR(bill.discount_amount)}</span></div>
+        ${bill.deposit_adjusted > 0 ? `<div class="invoice-row"><span>Security Deposit Adjusted</span><span class="amount-inr" style="color:var(--success);">-${API.formatINR(bill.deposit_adjusted)}</span></div>` : ''}
         <div class="invoice-row total"><span>Total Due</span><span class="amount-inr">${API.formatINR(bill.total_amount)}</span></div>
         <div class="invoice-row amount-in-words"><span>Amount in words</span><span>${escapeHtml(API.amountInWords(bill.total_amount))}</span></div>
+        ${bill.deposit_refund > 0 ? `<div class="invoice-row total" style="color:var(--success);"><span>Deposit Refundable to Tenant</span><span class="amount-inr">${API.formatINR(bill.deposit_refund)}</span></div>` : ''}
         <div class="invoice-row"><span>Paid Amount</span><span class="amount-inr" style="color:var(--success);">${API.formatINR(bill.paid_amount)}</span></div>
         <div class="invoice-row total"><span>Balance Due</span><span class="amount-inr" style="color:${balance > 0 ? 'var(--danger)' : 'var(--success)'};">${API.formatINR(balance)}</span></div>
         ${bill.carried_to_bill_id ? `<div class="invoice-meta" style="margin-top:0.5rem;"><strong>Carry-Forward:</strong> Unpaid balance rolled into <code>${escapeHtml(bill.carried_to_bill_number || 'next bill')}</code>${bill.status === 'PAID' ? ' (Settled)' : ''}.</div>` : ''}
@@ -877,80 +890,80 @@ var AppBills = window.AppBills = (() => {
         <div class="card-title">Edit Bill</div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Rent (₹)</label>
-            <input type="number" id="bde-rent" class="form-input" step="0.01" min="0" value="${bill.rent}">
+            <label class="form-label" for="bde-rent">Rent (₹)</label>
+            <input type="number" id="bde-rent" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.rent)}">
           </div>
           <div class="form-group">
-            <label class="form-label">Maintenance (₹)</label>
-            <input type="number" id="bde-maint" class="form-input" step="0.01" min="0" value="${bill.maintenance_charge || 0}">
+            <label class="form-label" for="bde-maint">Maintenance (₹)</label>
+            <input type="number" id="bde-maint" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.maintenance_charge || 0)}">
           </div>
           <div class="form-group">
-            <label class="form-label">Previous Balance (₹)</label>
-            <input type="number" id="bde-prev" class="form-input" step="0.01" value="${bill.previous_balance}">
+            <label class="form-label" for="bde-prev">Previous Balance (₹)</label>
+            <input type="number" id="bde-prev" class="form-input" step="0.01" value="${API.paiseToRupees(bill.previous_balance)}">
           </div>
           <div class="form-group">
-            <label class="form-label">Discount (₹)</label>
-            <input type="number" id="bde-disc" class="form-input" step="0.01" min="0" value="${bill.discount_amount}">
+            <label class="form-label" for="bde-disc">Discount (₹)</label>
+            <input type="number" id="bde-disc" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.discount_amount)}">
           </div>
           <div class="form-group">
-            <label class="form-label">Extra / Late Fee (₹)</label>
-            <input type="number" id="bde-extra" class="form-input" step="0.01" min="0" value="${bill.extra_charge || 0}">
+            <label class="form-label" for="bde-extra">Extra / Late Fee (₹)</label>
+            <input type="number" id="bde-extra" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.extra_charge || 0)}">
           </div>
           <div class="form-group">
-            <label class="form-label">Extra Fee Reason</label>
+            <label class="form-label" for="bde-extra-note">Extra Fee Reason</label>
             <input type="text" id="bde-extra-note" class="form-input" placeholder="Optional e.g. Late fee" value="${escapeHtml(bill.extra_charge_note || '')}">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">EB Prev</label>
+            <label class="form-label" for="bde-eb-prev">EB Prev</label>
             <input type="number" id="bde-eb-prev" class="form-input" step="0.01" min="0" value="${bill.eb_prev_reading || 0}" oninput="AppBills.recalcEditEB()">
           </div>
           <div class="form-group">
-            <label class="form-label">EB Curr</label>
+            <label class="form-label" for="bde-eb-curr">EB Curr</label>
             <input type="number" id="bde-eb-curr" class="form-input" step="0.01" min="0" value="${bill.eb_curr_reading || 0}" oninput="AppBills.recalcEditEB()">
           </div>
           <div class="form-group">
-            <label class="form-label">EB Rate</label>
-            <input type="number" id="bde-eb-rate" class="form-input" step="0.01" min="0" value="${bill.eb_rate || 0}" oninput="AppBills.recalcEditEB()">
+            <label class="form-label" for="bde-eb-rate">EB Rate</label>
+            <input type="number" id="bde-eb-rate" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.eb_rate || 0)}" oninput="AppBills.recalcEditEB()">
           </div>
           <div class="form-group">
-            <label class="form-label">EB Amount (₹)</label>
-            <input type="number" id="bde-eb-amount" class="form-input" step="0.01" min="0" value="${bill.eb_amount || 0}">
+            <label class="form-label" for="bde-eb-amount">EB Amount (₹)</label>
+            <input type="number" id="bde-eb-amount" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.eb_amount || 0)}">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Water Mode</label>
+            <label class="form-label" for="bde-w-mode">Water Mode</label>
             <select id="bde-w-mode" class="form-input" onchange="AppBills.recalcEditWater()">
               <option value="fixed" ${bill.water_mode !== 'unit' ? 'selected' : ''}>Fixed</option>
               <option value="unit" ${bill.water_mode === 'unit' ? 'selected' : ''}>Unit</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Water Prev</label>
+            <label class="form-label" for="bde-w-prev">Water Prev</label>
             <input type="number" id="bde-w-prev" class="form-input" step="0.01" min="0" value="${bill.water_prev_reading || 0}" oninput="AppBills.recalcEditWater()">
           </div>
           <div class="form-group">
-            <label class="form-label">Water Curr</label>
+            <label class="form-label" for="bde-w-curr">Water Curr</label>
             <input type="number" id="bde-w-curr" class="form-input" step="0.01" min="0" value="${bill.water_curr_reading || 0}" oninput="AppBills.recalcEditWater()">
           </div>
           <div class="form-group">
-            <label class="form-label">Water Rate</label>
-            <input type="number" id="bde-w-rate" class="form-input" step="0.01" min="0" value="${bill.water_rate || 0}" oninput="AppBills.recalcEditWater()">
+            <label class="form-label" for="bde-w-rate">Water Rate</label>
+            <input type="number" id="bde-w-rate" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.water_rate || 0)}" oninput="AppBills.recalcEditWater()">
           </div>
           <div class="form-group">
-            <label class="form-label">Water Amount (₹)</label>
-            <input type="number" id="bde-w-amount" class="form-input" step="0.01" min="0" value="${bill.water_amount || 0}">
+            <label class="form-label" for="bde-w-amount">Water Amount (₹)</label>
+            <input type="number" id="bde-w-amount" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.water_amount || 0)}">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label">Due Date</label>
+            <label class="form-label" for="bde-due">Due Date</label>
             <input type="date" id="bde-due" class="form-input" value="${escapeHtml((bill.due_date || '').slice(0, 10))}">
           </div>
           <div class="form-group">
-            <label class="form-label">Notes</label>
+            <label class="form-label" for="bde-notes">Notes</label>
             <input type="text" id="bde-notes" class="form-input" value="${escapeHtml(bill.notes || '')}">
           </div>
         </div>
@@ -1006,21 +1019,21 @@ var AppBills = window.AppBills = (() => {
 
   async function saveBillEdit(id) {
     const payload = {
-      rent: parseFloat(document.getElementById('bde-rent').value) || 0,
-      maintenance_charge: parseFloat(document.getElementById('bde-maint').value) || 0,
+      rent: API.rupeesToPaise(document.getElementById('bde-rent').value),
+      maintenance_charge: API.rupeesToPaise(document.getElementById('bde-maint').value),
       eb_prev_reading: parseFloat(document.getElementById('bde-eb-prev').value) || 0,
       eb_curr_reading: parseFloat(document.getElementById('bde-eb-curr').value) || 0,
-      eb_rate: parseFloat(document.getElementById('bde-eb-rate').value) || 0,
-      eb_amount: parseFloat(document.getElementById('bde-eb-amount').value) || 0,
+      eb_rate: API.rupeesToPaise(document.getElementById('bde-eb-rate').value),
+      eb_amount: API.rupeesToPaise(document.getElementById('bde-eb-amount').value),
       water_mode: document.getElementById('bde-w-mode').value || 'fixed',
       water_prev_reading: parseFloat(document.getElementById('bde-w-prev').value) || 0,
       water_curr_reading: parseFloat(document.getElementById('bde-w-curr').value) || 0,
-      water_rate: parseFloat(document.getElementById('bde-w-rate').value) || 0,
-      water_amount: parseFloat(document.getElementById('bde-w-amount').value) || 0,
-      extra_charge: parseFloat(document.getElementById('bde-extra').value) || 0,
+      water_rate: API.rupeesToPaise(document.getElementById('bde-w-rate').value),
+      water_amount: API.rupeesToPaise(document.getElementById('bde-w-amount').value),
+      extra_charge: API.rupeesToPaise(document.getElementById('bde-extra').value),
       extra_charge_note: document.getElementById('bde-extra-note').value.trim(),
-      previous_balance: parseFloat(document.getElementById('bde-prev').value) || 0,
-      discount_amount: parseFloat(document.getElementById('bde-disc').value) || 0,
+      previous_balance: API.rupeesToPaise(document.getElementById('bde-prev').value),
+      discount_amount: API.rupeesToPaise(document.getElementById('bde-disc').value),
       due_date: document.getElementById('bde-due').value,
       notes: document.getElementById('bde-notes').value.trim(),
     };
@@ -1063,17 +1076,21 @@ var AppBills = window.AppBills = (() => {
     const tenantName = bill.tenant_name || ('Tenant #' + bill.tenant_id);
     const propName = bill.property_name || ('#' + bill.property_id);
 
+    const isVacate = bill.bill_type === 'VACATE';
     const lines = [
       `Dear ${tenantName},`,
       '',
-      `Here is your rent bill for ${monthLabel}:`,
+      isVacate
+        ? `Here is your final vacate settlement bill for ${monthLabel}:`
+        : `Here is your rent bill for ${monthLabel}:`,
       '',
       `Bill No: ${bill.bill_number}`,
       `Property: ${propName}`,
+      ...(isVacate && bill.vacate_date ? [`Vacate Date: ${formatShortDate(bill.vacate_date)}`] : []),
       `Due Date: ${dueLabel}`,
       '',
       'Bill Breakdown:',
-      `- Monthly Rent: ${API.formatINR(bill.rent)}`,
+      `- ${isVacate ? 'Final Rent' : 'Monthly Rent'}: ${API.formatINR(bill.rent)}`,
     ];
 
     if (bill.maintenance_charge > 0) {
@@ -1108,10 +1125,16 @@ var AppBills = window.AppBills = (() => {
     if (bill.discount_amount > 0) {
       lines.push(`- Discount: -${API.formatINR(bill.discount_amount)}`);
     }
+    if (bill.deposit_adjusted > 0) {
+      lines.push(`- Security Deposit Adjusted: -${API.formatINR(bill.deposit_adjusted)}`);
+    }
 
     lines.push('');
     lines.push(`Total Bill: ${API.formatINR(bill.total_amount)}`);
     lines.push(`Amount in words: ${API.amountInWords(bill.total_amount)}`);
+    if (bill.deposit_refund > 0) {
+      lines.push(`Deposit Refundable: ${API.formatINR(bill.deposit_refund)}`);
+    }
     if (bill.paid_amount > 0) {
       lines.push(`Already Paid: ${API.formatINR(bill.paid_amount)}`);
     }
@@ -1124,13 +1147,14 @@ var AppBills = window.AppBills = (() => {
 
     if (balance > 0) {
       const upi = (tenant && tenant.payment_upi) ? tenant.payment_upi : (settings.landlord_upi || '');
-      const hasBank = !!(tenant && (tenant.payment_account_no || tenant.payment_bank_name));
+      const hasBank = !!(tenant && (tenant.payment_account_no || tenant.payment_bank_name || tenant.payment_account_holder));
       if (upi || hasBank) {
         lines.push('');
         lines.push('Payment Details:');
         if (upi) lines.push(`- UPI ID: ${upi}`);
         if (hasBank) {
           const acctParts = [];
+          if (tenant.payment_account_holder) acctParts.push(`Account Holder: ${tenant.payment_account_holder}`);
           if (tenant.payment_bank_name) acctParts.push(`Bank: ${tenant.payment_bank_name}`);
           if (tenant.payment_account_no) acctParts.push(`Account No: ${tenant.payment_account_no}`);
           if (tenant.payment_ifsc) acctParts.push(`IFSC: ${tenant.payment_ifsc}`);
@@ -1155,7 +1179,9 @@ var AppBills = window.AppBills = (() => {
     return {
       bill,
       tenant,
-      subject: `Rent Bill ${bill.bill_number} - ${monthLabel}`,
+      subject: isVacate
+        ? `Vacate Settlement ${bill.bill_number} - ${monthLabel}`
+        : `Rent Bill ${bill.bill_number} - ${monthLabel}`,
       text: lines.join('\n'),
     };
   }
@@ -1282,7 +1308,7 @@ var AppBills = window.AppBills = (() => {
       const due = Math.max(0, (b.total_amount || 0) - (b.paid_amount || 0));
       const opt = document.createElement('option');
       opt.value = b.id;
-      opt.dataset.due = due;
+      opt.dataset.due = API.paiseToRupees(due);
       opt.textContent = `${b.bill_number} — ${b.tenant_name || ''} (${API.formatINR(due)} due)`;
       if (billId && b.id === billId) opt.selected = true;
       select.appendChild(opt);
@@ -1360,7 +1386,7 @@ var AppCollections = window.AppCollections = (() => {
     const hintEl = document.getElementById('coll-extra-hint');
     if (hintEl) {
       hintEl.textContent = extra > 0
-        ? `Bill due ${API.formatINR(due)} + Extra ${API.formatINR(extra)} = Collect ${API.formatINR(total)}`
+        ? `Bill due ${API.formatRupees(due)} + Extra ${API.formatRupees(extra)} = Collect ${API.formatRupees(total)}`
         : '';
     }
   }
@@ -1378,7 +1404,7 @@ var AppCollections = window.AppCollections = (() => {
       const hintEl = document.getElementById('coll-extra-hint');
       if (extraWrap) extraWrap.style.display = 'none';
       if (hintEl) hintEl.textContent = '';
-      document.getElementById('coll-amount').value = p.amount;
+      document.getElementById('coll-amount').value = API.paiseToRupees(p.amount);
       document.getElementById('coll-method').value = p.payment_method;
       document.getElementById('coll-date').value = (p.payment_date || '').slice(0, 10);
       document.getElementById('coll-ref').value = p.reference_no || '';
@@ -1392,7 +1418,7 @@ var AppCollections = window.AppCollections = (() => {
   async function savePayment() {
     const editId = document.getElementById('coll-edit-id').value;
     const billId = parseInt(document.getElementById('coll-bill-select').value);
-    const amount = parseFloat(document.getElementById('coll-amount').value);
+    const amount = API.rupeesToPaise(document.getElementById('coll-amount').value);
     const payment_method = document.getElementById('coll-method').value;
     const payment_date = document.getElementById('coll-date').value;
     const reference_no = document.getElementById('coll-ref').value.trim();
@@ -1416,7 +1442,7 @@ var AppCollections = window.AppCollections = (() => {
           App.showToast('Select a bill', 'error');
           return;
         }
-        const extra_charge = Math.max(0, parseFloat(document.getElementById('coll-extra')?.value) || 0);
+        const extra_charge = Math.max(0, API.rupeesToPaise(document.getElementById('coll-extra')?.value));
         const extra_charge_note = (document.getElementById('coll-extra-note')?.value || '').trim();
         await API.recordPayment(billId, {
           amount,
