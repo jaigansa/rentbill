@@ -383,7 +383,7 @@ func TestAgingBucketsAndBackupRoundTrip(t *testing.T) {
 	_, _ = queries.CreateBill(db, t3.ID, p1.ID, "2026-10", futureDate(-50), futureDate(-40), 3000, 0, 0, "")
 	_, _ = queries.CreateBill(db, t4.ID, p1.ID, "2026-09", futureDate(-80), futureDate(-70), 4000, 0, 0, "")
 
-	aging, err := queries.GetReportAging(db)
+	aging, err := queries.GetReportAging(db, 0, 0)
 	if err != nil {
 		t.Fatalf("aging: %v", err)
 	}
@@ -414,7 +414,7 @@ func TestAgingBucketsAndBackupRoundTrip(t *testing.T) {
 		t.Fatalf("restore backup: %v", err)
 	}
 
-	cns, _ := queries.GetCreditNotes(dbRestored, 0)
+	cns, _ := queries.GetCreditNotes(dbRestored, 0, 0, 0)
 	if len(cns) != 1 || cns[0].Amount != 250 {
 		t.Errorf("expected 1 credit note after restore, got %+v", cns)
 	}
@@ -661,7 +661,7 @@ func TestLegacySchemaMigration(t *testing.T) {
 	}
 	defer db.Close()
 
-	bills, err := queries.GetAllBills(db, "")
+	bills, err := queries.GetAllBills(db, "", 0, 0)
 	if err != nil {
 		t.Fatalf("GetAllBills after migration: %v", err)
 	}

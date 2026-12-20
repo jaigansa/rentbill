@@ -166,6 +166,7 @@ type BatchBillPreviewItem struct {
 	WaterRate         float64 `json:"water_rate"`
 	WaterFixed        float64 `json:"water_fixed"`
 	WaterAmount       float64 `json:"water_amount"`
+	CreditNoteAmount  float64 `json:"credit_note_amount"`
 	PreviousBalance   float64 `json:"previous_balance"`
 	TotalDue          float64 `json:"total_due"`
 	AlreadyBilled     bool    `json:"already_billed"`

@@ -37,11 +37,22 @@ func CreateProperty(db *database.DB, name, address string, defaultRent float64) 
 }
 
 // GetAllProperties returns all properties.
-func GetAllProperties(db *database.DB) ([]*database.Property, error) {
-	rows, err := db.Query(`
+// GetAllProperties returns all properties, with optional limit/offset pagination.
+func GetAllProperties(db *database.DB, limit, offset int) ([]*database.Property, error) {
+	args := []interface{}{}
+	query := `
 		SELECT id, name, address, default_rent, created_at
 		FROM properties
-		ORDER BY name ASC`)
+		ORDER BY name ASC`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		query += ` OFFSET ?`
+		args = append(args, offset)
+	}
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +67,13 @@ func GetAllProperties(db *database.DB) ([]*database.Property, error) {
 		properties = append(properties, p)
 	}
 	return properties, rows.Err()
+}
+
+// CountProperties returns the total count of properties.
+func CountProperties(db *database.DB) (int, error) {
+	var count int
+	err := db.QueryRow(`SELECT COUNT(*) FROM properties`).Scan(&count)
+	return count, err
 }
 
 // GetPropertyByID returns a single property by ID.

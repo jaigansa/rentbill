@@ -51,15 +51,25 @@ func CreateExpense(db *database.DB, propertyID *int64, title, category string, a
 	return GetExpenseByID(db, id)
 }
 
-// GetExpenses returns all non-deleted expenses.
-func GetExpenses(db *database.DB) ([]*database.Expense, error) {
-	rows, err := db.Query(`
+// GetExpenses returns all non-deleted expenses, with optional limit/offset pagination.
+func GetExpenses(db *database.DB, limit, offset int) ([]*database.Expense, error) {
+	args := []interface{}{}
+	query := `
 		SELECT e.id, e.property_id, COALESCE(p.name, ''), e.title, e.category, e.amount,
 			e.expense_date, e.paid_to, e.payment_method, e.notes, e.created_at, e.deleted_at
 		FROM expenses e
 		LEFT JOIN properties p ON e.property_id = p.id
 		WHERE e.deleted_at IS NULL
-		ORDER BY e.expense_date DESC, e.created_at DESC`)
+		ORDER BY e.expense_date DESC, e.created_at DESC`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		query += ` OFFSET ?`
+		args = append(args, offset)
+	}
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -74,6 +84,13 @@ func GetExpenses(db *database.DB) ([]*database.Expense, error) {
 		expenses = append(expenses, e)
 	}
 	return expenses, rows.Err()
+}
+
+// CountExpenses returns the total count of non-deleted expenses.
+func CountExpenses(db *database.DB) (int, error) {
+	var count int
+	err := db.QueryRow(`SELECT COUNT(*) FROM expenses WHERE deleted_at IS NULL`).Scan(&count)
+	return count, err
 }
 
 // GetExpensesByProperty returns non-deleted expenses for a specific property.

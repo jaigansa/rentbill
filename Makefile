@@ -22,6 +22,13 @@ test:
 check:
 	CGO_ENABLED=0 go vet ./...
 	gofmt -l .
+	$(MAKE) check-js
+
+check-js:
+	@for f in public/js/*.js public/js/views/*.js; do \
+		node --check "$$f" || exit 1; \
+	done
+	@echo "JS syntax OK"
 
 clean:
 	rm -f $(BINARY)

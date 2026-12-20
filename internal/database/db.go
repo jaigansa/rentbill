@@ -68,255 +68,295 @@ func applyPragmas(db *sql.DB) error {
 	return nil
 }
 
-// createTables builds the schema and runs ALTER TABLE migrations for existing DBs.
+// migration is a single versioned schema step. Each migration runs inside a
+// transaction and is recorded in schema_migrations so it is never applied twice.
+// When ignoreErrors is true, individual statement failures are skipped (used for
+// ALTER TABLE ADD COLUMN on schemas where the column may already exist).
+type migration struct {
+	version      int
+	name         string
+	stmts        []string
+	ignoreErrors bool
+}
+
+// schemaMigrations is the canonical, ordered list of schema migrations.
+// New schema changes must be added here with an incremented version number.
+var schemaMigrations = []migration{
+	{
+		version: 1,
+		name:    "create_tables",
+		stmts: []string{
+			// Properties
+			`CREATE TABLE IF NOT EXISTS properties (
+				id           INTEGER PRIMARY KEY AUTOINCREMENT,
+				name         TEXT NOT NULL,
+				address      TEXT,
+				default_rent REAL NOT NULL DEFAULT 0,
+				created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+			)`,
+			// Tenants
+			`CREATE TABLE IF NOT EXISTS tenants (
+				id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+				name               TEXT NOT NULL,
+				phone              TEXT,
+				email              TEXT,
+				property_id        INTEGER,
+				rent               REAL,
+				maintenance_charge REAL NOT NULL DEFAULT 0,
+				move_in_date       TEXT,
+				security_deposit   REAL DEFAULT 0,
+				opening_arrear     REAL DEFAULT 0,
+				eb_rate            REAL NOT NULL DEFAULT 0,
+				eb_last_reading    REAL NOT NULL DEFAULT 0,
+				water_mode         TEXT NOT NULL DEFAULT 'fixed',
+				water_fixed        REAL NOT NULL DEFAULT 0,
+				water_rate         REAL NOT NULL DEFAULT 0,
+				water_last_reading REAL NOT NULL DEFAULT 0,
+				payment_upi        TEXT DEFAULT '',
+				payment_bank_name  TEXT DEFAULT '',
+				payment_account_no TEXT DEFAULT '',
+				payment_ifsc       TEXT DEFAULT '',
+				is_active          INTEGER NOT NULL DEFAULT 1,
+				created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+				FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL
+			)`,
+			// Bills
+			`CREATE TABLE IF NOT EXISTS bills (
+				id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+				bill_number        TEXT UNIQUE NOT NULL,
+				tenant_id          INTEGER NOT NULL,
+				property_id        INTEGER NOT NULL,
+				billing_month      TEXT NOT NULL,
+				issue_date         TEXT NOT NULL,
+				due_date           TEXT NOT NULL,
+				rent               REAL NOT NULL DEFAULT 0,
+				maintenance_charge REAL NOT NULL DEFAULT 0,
+				eb_prev_reading    REAL NOT NULL DEFAULT 0,
+				eb_curr_reading    REAL NOT NULL DEFAULT 0,
+				eb_units           REAL NOT NULL DEFAULT 0,
+				eb_rate            REAL NOT NULL DEFAULT 0,
+				eb_amount          REAL NOT NULL DEFAULT 0,
+				water_mode         TEXT NOT NULL DEFAULT 'fixed',
+				water_prev_reading REAL NOT NULL DEFAULT 0,
+				water_curr_reading REAL NOT NULL DEFAULT 0,
+				water_units        REAL NOT NULL DEFAULT 0,
+				water_rate         REAL NOT NULL DEFAULT 0,
+				water_amount       REAL NOT NULL DEFAULT 0,
+				extra_charge       REAL NOT NULL DEFAULT 0,
+				extra_charge_note  TEXT DEFAULT '',
+				previous_balance   REAL NOT NULL DEFAULT 0,
+				discount_amount    REAL NOT NULL DEFAULT 0,
+				total_amount       REAL NOT NULL DEFAULT 0,
+				paid_amount        REAL NOT NULL DEFAULT 0,
+				status             TEXT NOT NULL DEFAULT 'DRAFT',
+				notes              TEXT,
+				carried_to_bill_id INTEGER,
+				created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+				updated_at         TEXT NOT NULL DEFAULT (datetime('now')),
+				deleted_at         TEXT,
+				FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+				FOREIGN KEY (property_id) REFERENCES properties(id)
+			)`,
+			// Payments
+			`CREATE TABLE IF NOT EXISTS payments (
+				id             INTEGER PRIMARY KEY AUTOINCREMENT,
+				bill_id        INTEGER NOT NULL,
+				amount         REAL NOT NULL DEFAULT 0,
+				payment_date   TEXT NOT NULL,
+				payment_method TEXT NOT NULL DEFAULT 'Cash',
+				reference_no   TEXT,
+				notes          TEXT,
+				created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+				deleted_at     TEXT,
+				FOREIGN KEY (bill_id) REFERENCES bills(id)
+			)`,
+			// Expenses
+			`CREATE TABLE IF NOT EXISTS expenses (
+				id             INTEGER PRIMARY KEY AUTOINCREMENT,
+				property_id    INTEGER,
+				title          TEXT NOT NULL,
+				category       TEXT NOT NULL,
+				amount         REAL NOT NULL DEFAULT 0,
+				expense_date   TEXT NOT NULL,
+				paid_to        TEXT,
+				payment_method TEXT,
+				notes          TEXT,
+				created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+				deleted_at     TEXT,
+				FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL
+			)`,
+			// Credit notes
+			`CREATE TABLE IF NOT EXISTS credit_notes (
+				id             INTEGER PRIMARY KEY AUTOINCREMENT,
+				credit_number  TEXT UNIQUE NOT NULL,
+				tenant_id      INTEGER NOT NULL,
+				property_id    INTEGER NOT NULL,
+				bill_id        INTEGER,
+				amount         REAL NOT NULL DEFAULT 0,
+				reason         TEXT,
+				issue_date     TEXT NOT NULL,
+				status         TEXT NOT NULL DEFAULT 'ACTIVE',
+				created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+				deleted_at     TEXT,
+				FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+				FOREIGN KEY (property_id) REFERENCES properties(id),
+				FOREIGN KEY (bill_id) REFERENCES bills(id)
+			)`,
+			// App settings
+			`CREATE TABLE IF NOT EXISTS app_settings (
+				key   TEXT PRIMARY KEY,
+				value TEXT
+			)`,
+			// App sessions
+			`CREATE TABLE IF NOT EXISTS app_sessions (
+				token       TEXT PRIMARY KEY,
+				created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+				last_active TEXT NOT NULL DEFAULT (datetime('now'))
+			)`,
+		},
+	},
+	{
+		version:      2,
+		name:         "backfill_legacy_columns",
+		ignoreErrors: true,
+		// ALTER TABLE ADD COLUMN for schemas created before columns were folded
+		// into CREATE TABLE. Errors are ignored: SQLite has no ADD COLUMN IF NOT EXISTS.
+		stmts: []string{
+			`ALTER TABLE tenants ADD COLUMN rent REAL`,
+			`ALTER TABLE tenants ADD COLUMN maintenance_charge REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE tenants ADD COLUMN move_in_date TEXT`,
+			`ALTER TABLE tenants ADD COLUMN security_deposit REAL DEFAULT 0`,
+			`ALTER TABLE tenants ADD COLUMN opening_arrear REAL DEFAULT 0`,
+			`ALTER TABLE tenants ADD COLUMN eb_rate REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE tenants ADD COLUMN eb_last_reading REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE tenants ADD COLUMN water_mode TEXT NOT NULL DEFAULT 'fixed'`,
+			`ALTER TABLE tenants ADD COLUMN water_fixed REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE tenants ADD COLUMN water_rate REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE tenants ADD COLUMN water_last_reading REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE tenants ADD COLUMN payment_upi TEXT DEFAULT ''`,
+			`ALTER TABLE tenants ADD COLUMN payment_bank_name TEXT DEFAULT ''`,
+			`ALTER TABLE tenants ADD COLUMN payment_account_no TEXT DEFAULT ''`,
+			`ALTER TABLE tenants ADD COLUMN payment_ifsc TEXT DEFAULT ''`,
+			`ALTER TABLE tenants ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1`,
+			`ALTER TABLE bills ADD COLUMN issue_date TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE bills ADD COLUMN rent REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN maintenance_charge REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN eb_prev_reading REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN eb_curr_reading REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN eb_units REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN eb_rate REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN eb_amount REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN water_mode TEXT NOT NULL DEFAULT 'fixed'`,
+			`ALTER TABLE bills ADD COLUMN water_prev_reading REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN water_curr_reading REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN water_units REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN water_rate REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN water_amount REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN extra_charge REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN extra_charge_note TEXT DEFAULT ''`,
+			`ALTER TABLE bills ADD COLUMN previous_balance REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN total_amount REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN paid_amount REAL NOT NULL DEFAULT 0`,
+			`ALTER TABLE bills ADD COLUMN status TEXT NOT NULL DEFAULT 'DRAFT'`,
+			`ALTER TABLE bills ADD COLUMN updated_at TEXT`,
+			`ALTER TABLE bills ADD COLUMN deleted_at TEXT`,
+			`ALTER TABLE bills ADD COLUMN carried_to_bill_id INTEGER`,
+			`ALTER TABLE payments ADD COLUMN deleted_at TEXT`,
+			`ALTER TABLE expenses ADD COLUMN deleted_at TEXT`,
+			`ALTER TABLE expenses ADD COLUMN property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL`,
+			`ALTER TABLE credit_notes ADD COLUMN deleted_at TEXT`,
+		},
+	},
+	{
+		version: 3,
+		name:    "create_indexes",
+		stmts: []string{
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_bills_tenant_month
+				ON bills(tenant_id, billing_month) WHERE deleted_at IS NULL`,
+			`CREATE INDEX IF NOT EXISTS idx_bills_month_status
+				ON bills(billing_month, status)`,
+			`CREATE INDEX IF NOT EXISTS idx_bills_tenant_status
+				ON bills(tenant_id, status, deleted_at)`,
+			`CREATE INDEX IF NOT EXISTS idx_bills_carried
+				ON bills(carried_to_bill_id)`,
+			`CREATE INDEX IF NOT EXISTS idx_payments_bill_date
+				ON payments(bill_id, payment_date)`,
+			`CREATE INDEX IF NOT EXISTS idx_expenses_date
+				ON expenses(expense_date)`,
+			`CREATE INDEX IF NOT EXISTS idx_expenses_property
+				ON expenses(property_id, deleted_at)`,
+			`CREATE INDEX IF NOT EXISTS idx_credit_notes_tenant
+				ON credit_notes(tenant_id, deleted_at)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_notes_number
+				ON credit_notes(credit_number) WHERE deleted_at IS NULL`,
+		},
+	},
+	{
+		version: 4,
+		name:    "seed_default_settings",
+		stmts: []string{
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('due_date_day', '5')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('printer_enabled', 'false')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('printer_host', '')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('printer_port', '9100')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('printer_paper_width', '58')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('landlord_name', '')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('landlord_phone', '')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('landlord_upi', '')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('default_eb_rate', '0')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('default_water_mode', 'fixed')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('default_water_fixed', '0')`,
+			`INSERT OR IGNORE INTO app_settings(key, value) VALUES('default_water_rate', '0')`,
+		},
+	},
+}
+
+// createTables builds the schema using versioned migrations and runs legacy
+// data migrations for existing databases.
 func createTables(db *DB) error {
-	stmts := []string{
-		// Properties
-		`CREATE TABLE IF NOT EXISTS properties (
-			id           INTEGER PRIMARY KEY AUTOINCREMENT,
-			name         TEXT NOT NULL,
-			address      TEXT,
-			default_rent REAL NOT NULL DEFAULT 0,
-			created_at   TEXT NOT NULL DEFAULT (datetime('now'))
-		)`,
-
-		// Tenants
-		`CREATE TABLE IF NOT EXISTS tenants (
-			id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-			name               TEXT NOT NULL,
-			phone              TEXT,
-			email              TEXT,
-			property_id        INTEGER,
-			rent               REAL,
-			maintenance_charge REAL NOT NULL DEFAULT 0,
-			move_in_date       TEXT,
-			security_deposit   REAL DEFAULT 0,
-			opening_arrear     REAL DEFAULT 0,
-			eb_rate            REAL NOT NULL DEFAULT 0,
-			eb_last_reading    REAL NOT NULL DEFAULT 0,
-			water_mode         TEXT NOT NULL DEFAULT 'fixed',
-			water_fixed        REAL NOT NULL DEFAULT 0,
-			water_rate         REAL NOT NULL DEFAULT 0,
-			water_last_reading REAL NOT NULL DEFAULT 0,
-			payment_upi        TEXT DEFAULT '',
-			payment_bank_name  TEXT DEFAULT '',
-			payment_account_no TEXT DEFAULT '',
-			payment_ifsc       TEXT DEFAULT '',
-			is_active          INTEGER NOT NULL DEFAULT 1,
-			created_at         TEXT NOT NULL DEFAULT (datetime('now')),
-			FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL
-		)`,
-
-		// Bills
-		`CREATE TABLE IF NOT EXISTS bills (
-			id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-			bill_number        TEXT UNIQUE NOT NULL,
-			tenant_id          INTEGER NOT NULL,
-			property_id        INTEGER NOT NULL,
-			billing_month      TEXT NOT NULL,
-			issue_date         TEXT NOT NULL,
-			due_date           TEXT NOT NULL,
-			rent               REAL NOT NULL DEFAULT 0,
-			maintenance_charge REAL NOT NULL DEFAULT 0,
-			eb_prev_reading    REAL NOT NULL DEFAULT 0,
-			eb_curr_reading    REAL NOT NULL DEFAULT 0,
-			eb_units           REAL NOT NULL DEFAULT 0,
-			eb_rate            REAL NOT NULL DEFAULT 0,
-			eb_amount          REAL NOT NULL DEFAULT 0,
-			water_mode         TEXT NOT NULL DEFAULT 'fixed',
-			water_prev_reading REAL NOT NULL DEFAULT 0,
-			water_curr_reading REAL NOT NULL DEFAULT 0,
-			water_units        REAL NOT NULL DEFAULT 0,
-			water_rate         REAL NOT NULL DEFAULT 0,
-			water_amount       REAL NOT NULL DEFAULT 0,
-			extra_charge       REAL NOT NULL DEFAULT 0,
-			extra_charge_note  TEXT DEFAULT '',
-			previous_balance   REAL NOT NULL DEFAULT 0,
-			discount_amount    REAL NOT NULL DEFAULT 0,
-			total_amount       REAL NOT NULL DEFAULT 0,
-			paid_amount        REAL NOT NULL DEFAULT 0,
-			status             TEXT NOT NULL DEFAULT 'DRAFT',
-			notes              TEXT,
-			carried_to_bill_id INTEGER,
-			created_at         TEXT NOT NULL DEFAULT (datetime('now')),
-			updated_at         TEXT NOT NULL DEFAULT (datetime('now')),
-			deleted_at         TEXT,
-			FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-			FOREIGN KEY (property_id) REFERENCES properties(id)
-		)`,
-
-		// Payments
-		`CREATE TABLE IF NOT EXISTS payments (
-			id             INTEGER PRIMARY KEY AUTOINCREMENT,
-			bill_id        INTEGER NOT NULL,
-			amount         REAL NOT NULL DEFAULT 0,
-			payment_date   TEXT NOT NULL,
-			payment_method TEXT NOT NULL DEFAULT 'Cash',
-			reference_no   TEXT,
-			notes          TEXT,
-			created_at     TEXT NOT NULL DEFAULT (datetime('now')),
-			deleted_at     TEXT,
-			FOREIGN KEY (bill_id) REFERENCES bills(id)
-		)`,
-
-		// Expenses
-		`CREATE TABLE IF NOT EXISTS expenses (
-			id             INTEGER PRIMARY KEY AUTOINCREMENT,
-			property_id    INTEGER,
-			title          TEXT NOT NULL,
-			category       TEXT NOT NULL,
-			amount         REAL NOT NULL DEFAULT 0,
-			expense_date   TEXT NOT NULL,
-			paid_to        TEXT,
-			payment_method TEXT,
-			notes          TEXT,
-			created_at     TEXT NOT NULL DEFAULT (datetime('now')),
-			deleted_at     TEXT,
-			FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL
-		)`,
-
-		// Credit notes
-		`CREATE TABLE IF NOT EXISTS credit_notes (
-			id             INTEGER PRIMARY KEY AUTOINCREMENT,
-			credit_number  TEXT UNIQUE NOT NULL,
-			tenant_id      INTEGER NOT NULL,
-			property_id    INTEGER NOT NULL,
-			bill_id        INTEGER,
-			amount         REAL NOT NULL DEFAULT 0,
-			reason         TEXT,
-			issue_date     TEXT NOT NULL,
-			status         TEXT NOT NULL DEFAULT 'ACTIVE',
-			created_at     TEXT NOT NULL DEFAULT (datetime('now')),
-			deleted_at     TEXT,
-			FOREIGN KEY (tenant_id) REFERENCES tenants(id),
-			FOREIGN KEY (property_id) REFERENCES properties(id),
-			FOREIGN KEY (bill_id) REFERENCES bills(id)
-		)`,
-
-		// App settings
-		`CREATE TABLE IF NOT EXISTS app_settings (
-			key   TEXT PRIMARY KEY,
-			value TEXT
-		)`,
-
-		// App sessions
-		`CREATE TABLE IF NOT EXISTS app_sessions (
-			token       TEXT PRIMARY KEY,
-			created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-			last_active TEXT NOT NULL DEFAULT (datetime('now'))
-		)`,
+	// Create the schema_migrations tracking table.
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version    INTEGER PRIMARY KEY,
+		name       TEXT NOT NULL,
+		applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+	)`); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 
-	for _, stmt := range stmts {
-		if _, err := db.Exec(stmt); err != nil {
-			return fmt.Errorf("create table: %w", err)
+	// Get the current schema version.
+	var currentVersion int
+	if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&currentVersion); err != nil {
+		return fmt.Errorf("get schema version: %w", err)
+	}
+
+	// Run pending migrations inside a transaction.
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin migration tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	for _, m := range schemaMigrations {
+		if m.version <= currentVersion {
+			continue
+		}
+		for _, stmt := range m.stmts {
+			if _, err := tx.Exec(stmt); err != nil && !m.ignoreErrors {
+				return fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_migrations(version, name) VALUES(?, ?)`, m.version, m.name); err != nil {
+			return fmt.Errorf("record migration %d: %w", m.version, err)
 		}
 	}
 
-	// Migrations for existing databases (ALTER TABLE).
-	migrations := []string{
-		`ALTER TABLE tenants ADD COLUMN rent REAL`,
-		`ALTER TABLE tenants ADD COLUMN maintenance_charge REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE tenants ADD COLUMN move_in_date TEXT`,
-		`ALTER TABLE tenants ADD COLUMN security_deposit REAL DEFAULT 0`,
-		`ALTER TABLE tenants ADD COLUMN opening_arrear REAL DEFAULT 0`,
-		`ALTER TABLE tenants ADD COLUMN eb_rate REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE tenants ADD COLUMN eb_last_reading REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE tenants ADD COLUMN water_mode TEXT NOT NULL DEFAULT 'fixed'`,
-		`ALTER TABLE tenants ADD COLUMN water_fixed REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE tenants ADD COLUMN water_rate REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE tenants ADD COLUMN water_last_reading REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE tenants ADD COLUMN payment_upi TEXT DEFAULT ''`,
-		`ALTER TABLE tenants ADD COLUMN payment_bank_name TEXT DEFAULT ''`,
-		`ALTER TABLE tenants ADD COLUMN payment_account_no TEXT DEFAULT ''`,
-		`ALTER TABLE tenants ADD COLUMN payment_ifsc TEXT DEFAULT ''`,
-		`ALTER TABLE tenants ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1`,
-		`ALTER TABLE bills ADD COLUMN issue_date TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE bills ADD COLUMN rent REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN maintenance_charge REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN eb_prev_reading REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN eb_curr_reading REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN eb_units REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN eb_rate REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN eb_amount REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN water_mode TEXT NOT NULL DEFAULT 'fixed'`,
-		`ALTER TABLE bills ADD COLUMN water_prev_reading REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN water_curr_reading REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN water_units REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN water_rate REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN water_amount REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN extra_charge REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN extra_charge_note TEXT DEFAULT ''`,
-		`ALTER TABLE bills ADD COLUMN previous_balance REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN total_amount REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN paid_amount REAL NOT NULL DEFAULT 0`,
-		`ALTER TABLE bills ADD COLUMN status TEXT NOT NULL DEFAULT 'DRAFT'`,
-		`ALTER TABLE bills ADD COLUMN updated_at TEXT`,
-		`ALTER TABLE bills ADD COLUMN deleted_at TEXT`,
-		`ALTER TABLE bills ADD COLUMN carried_to_bill_id INTEGER`,
-		`ALTER TABLE payments ADD COLUMN deleted_at TEXT`,
-		`ALTER TABLE expenses ADD COLUMN deleted_at TEXT`,
-		`ALTER TABLE expenses ADD COLUMN property_id INTEGER REFERENCES properties(id) ON DELETE SET NULL`,
-		`ALTER TABLE credit_notes ADD COLUMN deleted_at TEXT`,
-	}
-
-	for _, stmt := range migrations {
-		// Ignore "duplicate column" errors — SQLite doesn't support IF NOT EXISTS for ADD COLUMN.
-		_, _ = db.Exec(stmt)
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit migration tx: %w", err)
 	}
 
 	if err := migrateLegacyData(db); err != nil {
 		return fmt.Errorf("migrate legacy data: %w", err)
-	}
-
-	// Indexes (idempotent with IF NOT EXISTS).
-	indexes := []string{
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bills_tenant_month
-			ON bills(tenant_id, billing_month) WHERE deleted_at IS NULL`,
-		`CREATE INDEX IF NOT EXISTS idx_bills_month_status
-			ON bills(billing_month, status)`,
-		`CREATE INDEX IF NOT EXISTS idx_bills_tenant_status
-			ON bills(tenant_id, status, deleted_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_bills_carried
-			ON bills(carried_to_bill_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_payments_bill_date
-			ON payments(bill_id, payment_date)`,
-		`CREATE INDEX IF NOT EXISTS idx_expenses_date
-			ON expenses(expense_date)`,
-		`CREATE INDEX IF NOT EXISTS idx_expenses_property
-			ON expenses(property_id, deleted_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_credit_notes_tenant
-			ON credit_notes(tenant_id, deleted_at)`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_notes_number
-			ON credit_notes(credit_number) WHERE deleted_at IS NULL`,
-	}
-
-	for _, stmt := range indexes {
-		if _, err := db.Exec(stmt); err != nil {
-			return fmt.Errorf("create index: %w", err)
-		}
-	}
-
-	// Seed default settings only if absent (never overwrite user-configured settings).
-	defaultSettings := map[string]string{
-		"due_date_day":        "5",
-		"printer_enabled":     "false",
-		"printer_host":        "",
-		"printer_port":        "9100",
-		"printer_paper_width": "58",
-		"landlord_name":       "",
-		"landlord_phone":      "",
-		"landlord_upi":        "",
-		"default_eb_rate":     "0",
-		"default_water_mode":  "fixed",
-		"default_water_fixed": "0",
-		"default_water_rate":  "0",
-	}
-	for k, v := range defaultSettings {
-		if err := seedDefaultSetting(db, k, v); err != nil {
-			return fmt.Errorf("seed setting %s: %w", k, err)
-		}
 	}
 
 	return nil

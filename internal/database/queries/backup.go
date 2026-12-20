@@ -28,33 +28,33 @@ type SettingEntry struct {
 
 // ExportBackup gathers all data into a JSON-serializable structure.
 func ExportBackup(db *database.DB) ([]byte, error) {
-	props, err := GetAllProperties(db)
+	props, err := GetAllProperties(db, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("export properties: %w", err)
 	}
 
 	// Include inactive tenants so historical bill FKs remain valid on restore.
-	tenants, err := GetTenantsList(db, true)
+	tenants, err := GetTenantsList(db, true, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("export tenants: %w", err)
 	}
 
-	bills, err := GetAllBills(db, "")
+	bills, err := GetAllBills(db, "", 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("export bills: %w", err)
 	}
 
-	payments, err := GetAllPayments(db)
+	payments, err := GetAllPayments(db, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("export payments: %w", err)
 	}
 
-	expenses, err := GetExpenses(db)
+	expenses, err := GetExpenses(db, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("export expenses: %w", err)
 	}
 
-	creditNotes, err := GetCreditNotes(db, 0)
+	creditNotes, err := GetCreditNotes(db, 0, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("export credit notes: %w", err)
 	}

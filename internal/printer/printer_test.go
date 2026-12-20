@@ -101,6 +101,8 @@ func TestBuildReceiptContainsDetailsAndESCPOS(t *testing.T) {
 		"Rs.2,000.00",
 		"-Rs.500.00",
 		"Rs.11,200.00",
+		"Amount in words: Eleven Thousand",
+		"Two Hundred Rupees Only",
 		"05 Dec 2026 UPI",
 		"UPI998877",
 		"Thank You!",

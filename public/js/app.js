@@ -326,6 +326,7 @@ var App = window.App = (() => {
     showToast,
     refreshIcons,
     formatINR: API.formatINR,
+    amountInWords: API.amountInWords,
   };
 })();
 

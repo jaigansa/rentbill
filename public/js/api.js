@@ -90,7 +90,16 @@ var API = window.API = (() => {
   const getTenantLedger = (id) => fetchWithAuth(`/api/tenants/${id}/ledger`);
 
   // ── Bills ──
-  const getBills = (month = '') => fetchWithAuth(month ? `/api/bills?month=${encodeURIComponent(month)}` : '/api/bills');
+  // ── Bills ──
+  const getBills = (month = '', limit = 0, offset = 0) => {
+    let url = '/api/bills';
+    const params = [];
+    if (month) params.push(`month=${encodeURIComponent(month)}`);
+    if (limit > 0) params.push(`limit=${limit}`);
+    if (offset > 0) params.push(`offset=${offset}`);
+    if (params.length) url += '?' + params.join('&');
+    return fetchWithAuth(url);
+  };
   const createBill = (data) => fetchWithAuth('/api/bills', { method: 'POST', body: JSON.stringify(data) });
   const getBill = (id) => fetchWithAuth(`/api/bills/${id}`);
   const updateBill = (id, data) => fetchWithAuth(`/api/bills/${id}`, { method: 'PUT', body: JSON.stringify(data) });
@@ -141,6 +150,69 @@ var API = window.API = (() => {
     }).format(Number(amount || 0));
   }
 
+  // Amount in words (Indian numbering: lakh, crore), e.g. 5000 -> "Five Thousand Rupees Only".
+  function amountInWords(amount) {
+    const v = Math.round((Number(amount || 0)) * 100) / 100;
+    const s = v.toFixed(2);
+    const [intPart, decPart] = s.split('.');
+    const rupees = parseInt(intPart, 10) || 0;
+    const paise = parseInt(decPart, 10) || 0;
+
+    const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+    const teens = ['Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+    const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+    const convertTwoDigit = (n) => {
+      if (n === 0) return '';
+      if (n < 10) return ones[n];
+      if (n < 20) return teens[n - 10];
+      const t = Math.floor(n / 10);
+      const u = n % 10;
+      return u === 0 ? tens[t] : tens[t] + ' ' + ones[u];
+    };
+
+    const convertThreeDigit = (n) => {
+      if (n === 0) return '';
+      const parts = [];
+      const h = Math.floor(n / 100);
+      const r = n % 100;
+      if (h > 0) parts.push(ones[h] + ' Hundred');
+      if (r > 0) parts.push(convertTwoDigit(r));
+      return parts.join(' ');
+    };
+
+    const convertGroup = (n, unit) => {
+      if (n === 0) return '';
+      const w = convertThreeDigit(n);
+      if (!w) return '';
+      return unit ? w + ' ' + unit : w;
+    };
+
+    let remaining = rupees;
+    const crore = Math.floor(remaining / 10000000); remaining %= 10000000;
+    const lakh = Math.floor(remaining / 100000); remaining %= 100000;
+    const thousand = Math.floor(remaining / 1000); remaining %= 1000;
+    const hundred = remaining;
+
+    const words = [];
+    const c = convertGroup(crore, 'Crore'); if (c) words.push(c);
+    const l = convertGroup(lakh, 'Lakh'); if (l) words.push(l);
+    const th = convertGroup(thousand, 'Thousand'); if (th) words.push(th);
+    const hu = convertThreeDigit(hundred); if (hu) words.push(hu);
+
+    let rupeeWord = 'Rupees';
+    if (rupees === 1) rupeeWord = 'Rupee';
+    if (words.length === 0) words.push('Zero');
+
+    let result = words.join(' ') + ' ' + rupeeWord;
+    if (paise > 0) {
+      const pw = convertTwoDigit(paise);
+      result += ' and ' + pw + ' ' + (paise === 1 ? 'Paisa' : 'Paise');
+    }
+    result += ' Only';
+    return result;
+  }
+
   return {
     fetchWithAuth, getHealth, getInfo,
     authStatus, authVerify, authSetPIN, authDisablePIN, authLogout,
@@ -154,5 +226,6 @@ var API = window.API = (() => {
     getDashboard, getReportSummary, getReportAging,
     getSettings, setSetting, testPrinter, backupExportBlob, backupRestore,
     formatINR,
+    amountInWords,
   };
 })();

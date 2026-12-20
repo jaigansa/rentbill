@@ -189,9 +189,11 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 	return rep, nil
 }
 
-// GetReportAging returns tenant-wise outstanding amounts bucketed by days overdue.
-func GetReportAging(db *database.DB) ([]*database.AgingEntry, error) {
-	rows, err := db.Query(`
+// GetReportAging returns tenant-wise outstanding amounts bucketed by days overdue,
+// with optional limit/offset pagination.
+func GetReportAging(db *database.DB, limit, offset int) ([]*database.AgingEntry, error) {
+	args := []interface{}{}
+	query := `
 		SELECT t.id, t.name, COALESCE(p.name, ''), b.due_date, (b.total_amount - b.paid_amount)
 		FROM bills b
 		JOIN tenants t ON b.tenant_id = t.id
@@ -199,7 +201,17 @@ func GetReportAging(db *database.DB) ([]*database.AgingEntry, error) {
 		WHERE b.deleted_at IS NULL
 			AND b.carried_to_bill_id IS NULL
 			AND b.total_amount > b.paid_amount
-		ORDER BY t.name ASC, b.due_date ASC`)
+		ORDER BY t.name ASC, b.due_date ASC`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		query += ` OFFSET ?`
+		args = append(args, offset)
+	}
+
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("aging query: %w", err)
 	}

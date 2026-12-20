@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"rentbill/internal/amount"
 )
 
 // TCPPrinter is a client for ESC/POS thermal printers over TCP.
@@ -185,6 +187,7 @@ func BuildReceipt(data ReceiptData, paperWidth int) []byte {
 	b = append(b, ESC, Bold, 1)
 	b = appendLine(b, fmtRightLeft("Total Due", FormatINRPlain(data.TotalAmount), charsPerLine))
 	b = append(b, ESC, Bold, 0)
+	b = appendWrappedLine(b, "Amount in words: "+amount.AmountInWords(data.TotalAmount), charsPerLine)
 
 	displayPaid := math.Round(data.PaidAmount*100) / 100
 	var balance float64
@@ -314,6 +317,30 @@ func appendUtilityBreakdown(b []byte, prev, curr, units, rate float64, charsPerL
 func appendLine(b []byte, s string) []byte {
 	b = append(b, []byte(s)...)
 	return append(b, LineFeed)
+}
+
+// appendWrappedLine appends text broken into lines of at most width characters,
+// breaking on word boundaries so words are not split mid-word.
+func appendWrappedLine(b []byte, text string, width int) []byte {
+	words := strings.Fields(text)
+	if len(words) == 0 {
+		return appendLine(b, "")
+	}
+	var line string
+	for _, w := range words {
+		if line == "" {
+			line = w
+		} else if len(line)+1+len(w) <= width {
+			line += " " + w
+		} else {
+			b = appendLine(b, line)
+			line = w
+		}
+	}
+	if line != "" {
+		b = appendLine(b, line)
+	}
+	return b
 }
 
 func truncateStr(s string, width int) string {

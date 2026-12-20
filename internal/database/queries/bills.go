@@ -299,18 +299,28 @@ func updateTenantReadingsInTx(dbtx dbTx, tenantID int64, u database.UtilityCharg
 	return nil
 }
 
-// GetAllBills returns all non-deleted bills, optionally filtered by month.
-func GetAllBills(db *database.DB, billingMonth string) ([]*database.Bill, error) {
-	rows, err := db.Query(`SELECT `+billSelectCols+`
+// GetAllBills returns all non-deleted bills, optionally filtered by month,
+// with optional limit/offset pagination.
+func GetAllBills(db *database.DB, billingMonth string, limit, offset int) ([]*database.Bill, error) {
+	args := []interface{}{billingMonth, billingMonth}
+	query := `SELECT ` + billSelectCols + `
 		FROM bills b
 		LEFT JOIN tenants t ON b.tenant_id = t.id
 		LEFT JOIN properties p ON b.property_id = p.id
 		LEFT JOIN bills cb ON b.carried_to_bill_id = cb.id AND cb.deleted_at IS NULL
 		WHERE b.deleted_at IS NULL
 			AND (? = '' OR b.billing_month = ?)
-		ORDER BY b.billing_month DESC, b.created_at DESC`,
-		billingMonth, billingMonth,
-	)
+		ORDER BY b.billing_month DESC, b.created_at DESC`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		query += ` OFFSET ?`
+		args = append(args, offset)
+	}
+
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -325,6 +335,15 @@ func GetAllBills(db *database.DB, billingMonth string) ([]*database.Bill, error)
 		bills = append(bills, b)
 	}
 	return bills, rows.Err()
+}
+
+// CountAllBills returns the total count of non-deleted bills, optionally filtered by month.
+func CountAllBills(db *database.DB, billingMonth string) (int, error) {
+	var count int
+	err := db.QueryRow(`SELECT COUNT(*) FROM bills b
+		WHERE b.deleted_at IS NULL AND (? = '' OR b.billing_month = ?)`,
+		billingMonth, billingMonth).Scan(&count)
+	return count, err
 }
 
 // GetBillByID returns a single bill by ID.
@@ -744,12 +763,23 @@ func GetPaymentsByBillID(db *database.DB, billID int64) ([]*database.Payment, er
 	return payments, rows.Err()
 }
 
-// GetAllPayments returns all non-deleted payments.
-func GetAllPayments(db *database.DB) ([]*database.Payment, error) {
-	rows, err := db.Query(`
+// GetAllPayments returns all non-deleted payments, with optional limit/offset pagination.
+func GetAllPayments(db *database.DB, limit, offset int) ([]*database.Payment, error) {
+	args := []interface{}{}
+	query := `
 		SELECT id, bill_id, amount, payment_date, payment_method, reference_no, notes, created_at, deleted_at
 		FROM payments WHERE deleted_at IS NULL
-		ORDER BY payment_date DESC, created_at DESC`)
+		ORDER BY payment_date DESC, created_at DESC`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		query += ` OFFSET ?`
+		args = append(args, offset)
+	}
+
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -764,6 +794,13 @@ func GetAllPayments(db *database.DB) ([]*database.Payment, error) {
 		payments = append(payments, p)
 	}
 	return payments, rows.Err()
+}
+
+// CountAllPayments returns the total count of non-deleted payments.
+func CountAllPayments(db *database.DB) (int, error) {
+	var count int
+	err := db.QueryRow(`SELECT COUNT(*) FROM payments WHERE deleted_at IS NULL`).Scan(&count)
+	return count, err
 }
 
 // UpdatePayment updates a payment and recalculates the bill status.
@@ -1092,6 +1129,28 @@ func CreateBillInTx(dbtx dbTx, tenantID, propertyID int64, billingMonth, issueDa
 		return nil, fmt.Errorf("get last insert id: %w", err)
 	}
 
+	// Apply eligible unapplied credit notes for the tenant to this bill,
+	// reducing total_amount and marking the notes as APPLIED linked to the bill.
+	creditApplied, err := ApplyCreditNotesToBill(dbtx, tenantID, id)
+	if err != nil {
+		return nil, fmt.Errorf("apply credit notes: %w", err)
+	}
+	finalTotal := roundINR(totalAmount - creditApplied)
+	if finalTotal < 0 {
+		finalTotal = 0
+	}
+	if creditApplied > 0 {
+		if _, err := dbtx.Exec(`
+			UPDATE bills SET total_amount = ?, updated_at = ?
+			WHERE id = ? AND deleted_at IS NULL`, finalTotal, now, id); err != nil {
+			return nil, fmt.Errorf("update bill total after credit notes: %w", err)
+		}
+		if err := recalcBillStatusInTx(dbtx, id); err != nil {
+			return nil, fmt.Errorf("recalc status after credit notes: %w", err)
+		}
+		totalAmount = finalTotal
+	}
+
 	return &database.Bill{
 		ID:                id,
 		BillNumber:        billNumber,
@@ -1119,7 +1178,7 @@ func CreateBillInTx(dbtx dbTx, tenantID, propertyID int64, billingMonth, issueDa
 		DiscountAmount:    discountAmount,
 		TotalAmount:       totalAmount,
 		PaidAmount:        0,
-		Status:            status,
+		Status:            determineStatus(totalAmount, 0, dueDate, "DRAFT"),
 		Notes:             strings.TrimSpace(notes),
 		CreatedAt:         now,
 		UpdatedAt:         now,
@@ -1201,7 +1260,20 @@ func GetBatchBillPreview(db *database.DB, month string) ([]*database.BatchBillPr
 			return nil, fmt.Errorf("check bill month: %w", err)
 		}
 
-		totalDue := roundINR(rent + t.MaintenanceCharge + waterAmount + previousBalance)
+		// Subtract eligible unapplied credit notes from the preview total.
+		var creditNoteAmount float64
+		creditNotes, err := GetUnappliedCreditNotesForBill(db, t.ID, 0)
+		if err != nil {
+			return nil, fmt.Errorf("get credit notes for tenant %d: %w", t.ID, err)
+		}
+		for _, cn := range creditNotes {
+			creditNoteAmount = roundINR(creditNoteAmount + cn.Amount)
+		}
+
+		totalDue := roundINR(rent + t.MaintenanceCharge + waterAmount + previousBalance - creditNoteAmount)
+		if totalDue < 0 {
+			totalDue = 0
+		}
 
 		items = append(items, &database.BatchBillPreviewItem{
 			TenantID:          t.ID,
@@ -1216,6 +1288,7 @@ func GetBatchBillPreview(db *database.DB, month string) ([]*database.BatchBillPr
 			WaterRate:         waterRate,
 			WaterFixed:        waterFixed,
 			WaterAmount:       waterAmount,
+			CreditNoteAmount:  creditNoteAmount,
 			PreviousBalance:   previousBalance,
 			TotalDue:          totalDue,
 			AlreadyBilled:     alreadyBilled,

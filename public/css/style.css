@@ -962,6 +962,15 @@ tbody tr.row-actions-open .row-action-strip {
   font-weight: 800;
   font-size: 1.05rem;
 }
+.invoice-row.amount-in-words {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  margin-top: 0.15rem;
+}
+.invoice-row.amount-in-words span:last-child {
+  font-weight: 700;
+  color: var(--text);
+}
 
 /* ── PIN Lock Overlay ── */
 .pin-overlay {
@@ -1537,6 +1546,8 @@ input, textarea, select, code, .selectable {
   .invoice-meta { font-size: 0.78rem; }
   .invoice-row { padding: 0.28rem 0; font-size: 0.85rem; }
   .invoice-row.total { padding-top: 0.45rem; margin-top: 0.25rem; font-size: 0.95rem; }
+  .invoice-row.amount-in-words { break-inside: avoid; }
+  .invoice-box { width: 100% !important; max-width: none !important; }
   .invoice-sub { font-size: 0.72rem; }
   #modal-bill-detail.open .section-title { margin: 0.5rem 0 0.35rem !important; font-size: 0.88rem; }
   #modal-bill-detail.open table th,

@@ -58,6 +58,21 @@ func sendDBError(w http.ResponseWriter, err error) {
 	}
 }
 
+// parsePagination reads limit and offset query params, defaulting to 0 (no limit).
+func parsePagination(r *http.Request) (limit, offset int) {
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if v := r.URL.Query().Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			offset = n
+		}
+	}
+	return
+}
+
 // flexFloat unmarshals either a JSON number or a numeric string.
 type flexFloat struct {
 	val float64
@@ -324,11 +339,20 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleProperties(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		props, err := queries.GetAllProperties(s.GetDB())
+		limit, offset := parsePagination(r)
+		props, err := queries.GetAllProperties(s.GetDB(), limit, offset)
 		if err != nil {
 			sendError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		total, err := queries.CountProperties(s.GetDB())
+		if err != nil {
+			sendError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+		w.Header().Set("X-Pagination-Limit", strconv.Itoa(limit))
+		w.Header().Set("X-Pagination-Offset", strconv.Itoa(offset))
 		sendJSON(w, http.StatusOK, props)
 	case http.MethodPost:
 		body, err := readLimitedBody(w, r, maxBodyBytes)
@@ -437,11 +461,20 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		includeInactive := r.URL.Query().Get("all") == "true"
-		tenants, err := queries.GetTenantsList(s.GetDB(), includeInactive)
+		limit, offset := parsePagination(r)
+		tenants, err := queries.GetTenantsList(s.GetDB(), includeInactive, limit, offset)
 		if err != nil {
 			sendError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		total, err := queries.CountTenants(s.GetDB(), includeInactive)
+		if err != nil {
+			sendError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+		w.Header().Set("X-Pagination-Limit", strconv.Itoa(limit))
+		w.Header().Set("X-Pagination-Offset", strconv.Itoa(offset))
 		sendJSON(w, http.StatusOK, tenants)
 	case http.MethodPost:
 		body, err := readLimitedBody(w, r, maxBodyBytes)
@@ -628,11 +661,20 @@ func (s *Server) handleBills(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		billingMonth := r.URL.Query().Get("month")
-		bills, err := queries.GetAllBills(s.GetDB(), billingMonth)
+		limit, offset := parsePagination(r)
+		bills, err := queries.GetAllBills(s.GetDB(), billingMonth, limit, offset)
 		if err != nil {
 			sendError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		total, err := queries.CountAllBills(s.GetDB(), billingMonth)
+		if err != nil {
+			sendError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+		w.Header().Set("X-Pagination-Limit", strconv.Itoa(limit))
+		w.Header().Set("X-Pagination-Offset", strconv.Itoa(offset))
 		sendJSON(w, http.StatusOK, bills)
 	case http.MethodPost:
 		body, err := readLimitedBody(w, r, maxBodyBytes)
@@ -1053,11 +1095,20 @@ func (s *Server) handleTestPrinter(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePayments(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		payments, err := queries.GetAllPayments(s.GetDB())
+		limit, offset := parsePagination(r)
+		payments, err := queries.GetAllPayments(s.GetDB(), limit, offset)
 		if err != nil {
 			sendError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		total, err := queries.CountAllPayments(s.GetDB())
+		if err != nil {
+			sendError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+		w.Header().Set("X-Pagination-Limit", strconv.Itoa(limit))
+		w.Header().Set("X-Pagination-Offset", strconv.Itoa(offset))
 		sendJSON(w, http.StatusOK, payments)
 	case http.MethodPost:
 		body, err := readLimitedBody(w, r, maxBodyBytes)
@@ -1144,11 +1195,20 @@ func (s *Server) handlePaymentDetail(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleExpenses(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		expenses, err := queries.GetExpenses(s.GetDB())
+		limit, offset := parsePagination(r)
+		expenses, err := queries.GetExpenses(s.GetDB(), limit, offset)
 		if err != nil {
 			sendError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		total, err := queries.CountExpenses(s.GetDB())
+		if err != nil {
+			sendError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+		w.Header().Set("X-Pagination-Limit", strconv.Itoa(limit))
+		w.Header().Set("X-Pagination-Offset", strconv.Itoa(offset))
 		sendJSON(w, http.StatusOK, expenses)
 	case http.MethodPost:
 		body, err := readLimitedBody(w, r, maxBodyBytes)
@@ -1242,11 +1302,20 @@ func (s *Server) handleCreditNotes(w http.ResponseWriter, r *http.Request) {
 		if tid := r.URL.Query().Get("tenant_id"); tid != "" {
 			tenantID, _ = strconv.ParseInt(tid, 10, 64)
 		}
-		notes, err := queries.GetCreditNotes(s.GetDB(), tenantID)
+		limit, offset := parsePagination(r)
+		notes, err := queries.GetCreditNotes(s.GetDB(), tenantID, limit, offset)
 		if err != nil {
 			sendError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		total, err := queries.CountCreditNotes(s.GetDB(), tenantID)
+		if err != nil {
+			sendError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+		w.Header().Set("X-Pagination-Limit", strconv.Itoa(limit))
+		w.Header().Set("X-Pagination-Offset", strconv.Itoa(offset))
 		sendJSON(w, http.StatusOK, notes)
 	case http.MethodPost:
 		body, err := readLimitedBody(w, r, maxBodyBytes)
@@ -1337,11 +1406,19 @@ func (s *Server) handleReportSummary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReportAging(w http.ResponseWriter, r *http.Request) {
-	aging, err := queries.GetReportAging(s.GetDB())
+	limit, offset := parsePagination(r)
+	aging, err := queries.GetReportAging(s.GetDB(), limit, offset)
 	if err != nil {
 		sendError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	total := 0
+	for _, a := range aging {
+		total += int(a.TotalOutstanding)
+	}
+	w.Header().Set("X-Total-Count", strconv.Itoa(total))
+	w.Header().Set("X-Pagination-Limit", strconv.Itoa(limit))
+	w.Header().Set("X-Pagination-Offset", strconv.Itoa(offset))
 	sendJSON(w, http.StatusOK, aging)
 }
 

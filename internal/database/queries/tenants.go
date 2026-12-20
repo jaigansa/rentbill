@@ -117,11 +117,12 @@ func UpdateTenantMaintenance(db *database.DB, id int64, maintenanceCharge float6
 
 // GetAllTenants returns all active tenants.
 func GetAllTenants(db *database.DB) ([]*database.Tenant, error) {
-	return GetTenantsList(db, false)
+	return GetTenantsList(db, false, 0, 0)
 }
 
-// GetTenantsList returns tenants, optionally including inactive ones.
-func GetTenantsList(db *database.DB, includeInactive bool) ([]*database.Tenant, error) {
+// GetTenantsList returns tenants, optionally including inactive ones, with optional limit/offset pagination.
+func GetTenantsList(db *database.DB, includeInactive bool, limit, offset int) ([]*database.Tenant, error) {
+	args := []interface{}{}
 	query := `SELECT ` + tenantSelectCols + `
 		FROM tenants t
 		LEFT JOIN properties p ON t.property_id = p.id`
@@ -129,8 +130,16 @@ func GetTenantsList(db *database.DB, includeInactive bool) ([]*database.Tenant, 
 		query += ` WHERE t.is_active = 1`
 	}
 	query += ` ORDER BY t.is_active DESC, t.name ASC`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		query += ` OFFSET ?`
+		args = append(args, offset)
+	}
 
-	rows, err := db.Query(query)
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +154,18 @@ func GetTenantsList(db *database.DB, includeInactive bool) ([]*database.Tenant, 
 		tenants = append(tenants, t)
 	}
 	return tenants, rows.Err()
+}
+
+// CountTenants returns the total count of tenants, optionally including inactive ones.
+func CountTenants(db *database.DB, includeInactive bool) (int, error) {
+	query := `SELECT COUNT(*) FROM tenants t`
+	args := []interface{}{}
+	if !includeInactive {
+		query += ` WHERE t.is_active = 1`
+	}
+	var count int
+	err := db.QueryRow(query, args...).Scan(&count)
+	return count, err
 }
 
 // GetTenantByID returns a single tenant by ID.

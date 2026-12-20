@@ -866,6 +866,7 @@ var AppBills = window.AppBills = (() => {
         <div class="invoice-row"><span>Previous Balance / Arrears</span><span class="amount-inr">${API.formatINR(bill.previous_balance)}</span></div>
         <div class="invoice-row"><span>Discount</span><span class="amount-inr">-${API.formatINR(bill.discount_amount)}</span></div>
         <div class="invoice-row total"><span>Total Due</span><span class="amount-inr">${API.formatINR(bill.total_amount)}</span></div>
+        <div class="invoice-row amount-in-words"><span>Amount in words</span><span>${escapeHtml(API.amountInWords(bill.total_amount))}</span></div>
         <div class="invoice-row"><span>Paid Amount</span><span class="amount-inr" style="color:var(--success);">${API.formatINR(bill.paid_amount)}</span></div>
         <div class="invoice-row total"><span>Balance Due</span><span class="amount-inr" style="color:${balance > 0 ? 'var(--danger)' : 'var(--success)'};">${API.formatINR(balance)}</span></div>
         ${bill.carried_to_bill_id ? `<div class="invoice-meta" style="margin-top:0.5rem;"><strong>Carry-Forward:</strong> Unpaid balance rolled into <code>${escapeHtml(bill.carried_to_bill_number || 'next bill')}</code>${bill.status === 'PAID' ? ' (Settled)' : ''}.</div>` : ''}
@@ -1110,6 +1111,7 @@ var AppBills = window.AppBills = (() => {
 
     lines.push('');
     lines.push(`Total Bill: ${API.formatINR(bill.total_amount)}`);
+    lines.push(`Amount in words: ${API.amountInWords(bill.total_amount)}`);
     if (bill.paid_amount > 0) {
       lines.push(`Already Paid: ${API.formatINR(bill.paid_amount)}`);
     }

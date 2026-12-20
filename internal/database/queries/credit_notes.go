@@ -58,8 +58,10 @@ func CreateCreditNote(db *database.DB, tenantID, propertyID int64, billID *int64
 	return GetCreditNoteByID(db, id)
 }
 
-// GetCreditNotes returns all non-deleted credit notes, optionally filtered by tenant.
-func GetCreditNotes(db *database.DB, tenantID int64) ([]*database.CreditNote, error) {
+// GetCreditNotes returns all non-deleted credit notes, optionally filtered by tenant,
+// with optional limit/offset pagination.
+func GetCreditNotes(db *database.DB, tenantID int64, limit, offset int) ([]*database.CreditNote, error) {
+	args := []interface{}{}
 	query := `
 		SELECT cn.id, cn.credit_number, cn.tenant_id, COALESCE(t.name, ''),
 			cn.property_id, COALESCE(p.name, ''), cn.bill_id, cn.amount, cn.reason,
@@ -68,12 +70,19 @@ func GetCreditNotes(db *database.DB, tenantID int64) ([]*database.CreditNote, er
 		LEFT JOIN tenants t ON cn.tenant_id = t.id
 		LEFT JOIN properties p ON cn.property_id = p.id
 		WHERE cn.deleted_at IS NULL`
-	args := []interface{}{}
 	if tenantID > 0 {
 		query += ` AND cn.tenant_id = ?`
 		args = append(args, tenantID)
 	}
 	query += ` ORDER BY cn.issue_date DESC, cn.created_at DESC`
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	if offset > 0 {
+		query += ` OFFSET ?`
+		args = append(args, offset)
+	}
 
 	rows, err := db.Query(query, args...)
 	if err != nil {
@@ -90,6 +99,19 @@ func GetCreditNotes(db *database.DB, tenantID int64) ([]*database.CreditNote, er
 		notes = append(notes, cn)
 	}
 	return notes, rows.Err()
+}
+
+// CountCreditNotes returns the total count of non-deleted credit notes, optionally filtered by tenant.
+func CountCreditNotes(db *database.DB, tenantID int64) (int, error) {
+	args := []interface{}{}
+	query := `SELECT COUNT(*) FROM credit_notes cn WHERE cn.deleted_at IS NULL`
+	if tenantID > 0 {
+		query += ` AND cn.tenant_id = ?`
+		args = append(args, tenantID)
+	}
+	var count int
+	err := db.QueryRow(query, args...).Scan(&count)
+	return count, err
 }
 
 // GetCreditNoteByID returns a single credit note by ID.
@@ -147,6 +169,68 @@ func DeleteCreditNote(db *database.DB, id int64) error {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+// GetUnappliedCreditNotesForBill returns ACTIVE, non-deleted credit notes for a tenant
+// that are eligible to apply to a given bill: notes not linked to a specific bill
+// (bill_id IS NULL), or linked to that bill.
+func GetUnappliedCreditNotesForBill(dbtx dbTx, tenantID, billID int64) ([]*database.CreditNote, error) {
+	rows, err := dbtx.Query(`
+		SELECT cn.id, cn.credit_number, cn.tenant_id, COALESCE(t.name, ''),
+			cn.property_id, COALESCE(p.name, ''), cn.bill_id, cn.amount, cn.reason,
+			cn.issue_date, cn.status, cn.created_at, cn.deleted_at
+		FROM credit_notes cn
+		LEFT JOIN tenants t ON cn.tenant_id = t.id
+		LEFT JOIN properties p ON cn.property_id = p.id
+		WHERE cn.deleted_at IS NULL AND cn.status = 'ACTIVE' AND cn.tenant_id = ?
+			AND (cn.bill_id IS NULL OR cn.bill_id = ?)
+		ORDER BY cn.issue_date ASC, cn.created_at ASC`, tenantID, billID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	notes := make([]*database.CreditNote, 0)
+	for rows.Next() {
+		cn, err := scanCreditNote(rows)
+		if err != nil {
+			return nil, err
+		}
+		notes = append(notes, cn)
+	}
+	return notes, rows.Err()
+}
+
+// ApplyCreditNotesToBill applies all eligible unapplied ACTIVE credit notes for the
+// tenant to the bill: reduces the bill's total_amount by the credit sum and marks
+// the credit notes as APPLIED linked to the bill. Returns the total credit applied.
+func ApplyCreditNotesToBill(dbtx dbTx, tenantID, billID int64) (float64, error) {
+	notes, err := GetUnappliedCreditNotesForBill(dbtx, tenantID, billID)
+	if err != nil {
+		return 0, err
+	}
+
+	var total float64
+	now := database.Now()
+	for _, cn := range notes {
+		total = roundINR(total + cn.Amount)
+		if _, err := dbtx.Exec(`
+			UPDATE credit_notes SET status = 'APPLIED', bill_id = ?
+			WHERE id = ? AND deleted_at IS NULL AND status = 'ACTIVE'`,
+			billID, cn.ID); err != nil {
+			return 0, err
+		}
+	}
+
+	if total > 0 {
+		if _, err := dbtx.Exec(`
+			UPDATE bills SET total_amount = ROUND(total_amount - ?, 2), updated_at = ?
+			WHERE id = ? AND deleted_at IS NULL`, total, now, billID); err != nil {
+			return 0, err
+		}
+	}
+
+	return roundINR(total), nil
 }
 
 func scanCreditNote(rows *sql.Rows) (*database.CreditNote, error) {
