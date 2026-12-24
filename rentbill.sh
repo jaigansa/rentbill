@@ -161,9 +161,9 @@ save_user_db_path() {
   if [[ -z "${target_path}" || "${target_path}" == "${default_path}" ]]; then
     rm -f "${CONFIG_DB_FILE}"
   else
-    install -d -m 0755 "$(dirname "${CONFIG_DB_FILE}")"
+    install -d -m 0700 "$(dirname "${CONFIG_DB_FILE}")"
     printf '%s\n' "${target_path}" > "${CONFIG_DB_FILE}"
-    chmod 0644 "${CONFIG_DB_FILE}"
+    chmod 0600 "${CONFIG_DB_FILE}"
   fi
 }
 
@@ -609,7 +609,7 @@ cmd_install() {
   mv -f "${tmp_bin}" "${INSTALL_DIR}/${BINARY_NAME}"
 
   # Create database directory
-  install -d -m 0755 "$(dirname "${DB_PATH}")"
+  install -d -m 0700 "$(dirname "${DB_PATH}")"
 
   # Install desktop entry, icon, and optional kiosk autostart
   install_desktop_assets "${kiosk_mode}" "${share_mode}" "${no_service}"
@@ -760,7 +760,7 @@ cmd_db_path() {
     fi
   fi
 
-  install -d -m 0755 "$(dirname "${target_path}")"
+  install -d -m 0700 "$(dirname "${target_path}")"
 
   if [[ "${copy_data}" -eq 1 && "${old_path}" != "${target_path}" && -f "${old_path}" && ! -f "${target_path}" ]]; then
     echo "Copying existing database from ${old_path} to ${target_path}..."

@@ -13,7 +13,7 @@ import (
 	"rentbill/internal/database"
 )
 
-const pinHashIterations = 10000
+const pinHashIterations = 100000
 
 // hashPIN generates a salted iterative SHA-256 hash: "<saltHex>:<digestHex>".
 func hashPIN(pin string) (string, error) {
@@ -37,14 +37,6 @@ func derivePINHash(pin string, salt []byte) []byte {
 		h.Sum(sum[:0])
 	}
 	return sum[:]
-}
-
-func legacySimpleHash(s string) string {
-	var h uint32
-	for i := 0; i < len(s); i++ {
-		h = 31*h + uint32(s[i])
-	}
-	return fmt.Sprintf("%x", h)
 }
 
 // IsPINEnabled checks if a PIN is configured (supports current app_pin and legacy app_pin_enabled).
@@ -122,13 +114,6 @@ func VerifyPIN(db *database.DB, pin string) (bool, error) {
 		return subtle.ConstantTimeCompare(actual, expected) == 1, nil
 	}
 
-	// Legacy fallback: verify and upgrade hash in place.
-	if subtle.ConstantTimeCompare([]byte(legacySimpleHash(pin)), []byte(stored)) == 1 {
-		if upgraded, err := hashPIN(pin); err == nil {
-			_, _ = db.Exec(`UPDATE app_settings SET value = ? WHERE key = 'app_pin'`, upgraded)
-		}
-		return true, nil
-	}
 	return false, nil
 }
 
@@ -181,6 +166,12 @@ func ValidateSession(db *database.DB, token string) (bool, error) {
 // RevokeSession deletes a session token.
 func RevokeSession(db *database.DB, token string) error {
 	_, err := db.Exec(`DELETE FROM app_sessions WHERE token = ?`, token)
+	return err
+}
+
+// RevokeAllSessions deletes every active session token.
+func RevokeAllSessions(db *database.DB) error {
+	_, err := db.Exec(`DELETE FROM app_sessions`)
 	return err
 }
 

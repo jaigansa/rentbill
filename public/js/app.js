@@ -86,10 +86,8 @@ var App = window.App = (() => {
         return;
       }
       try {
-        const res = await API.authVerify(pin);
-        if (res.token) {
-          localStorage.setItem('rb_session_token', res.token);
-        }
+        await API.authVerify(pin);
+        localStorage.removeItem('rb_session_token');
         document.getElementById('pin-lock-overlay').classList.remove('open');
         Auth.pinEnabled = true;
         const lockBtn = document.getElementById('btn-lock-app');
@@ -141,15 +139,101 @@ var App = window.App = (() => {
       if (e.key === 'Enter') Auth.unlock();
     });
 
-    // Close any open inline row action tray on outside click or Escape.
+    // Close any open inline row action tray, modals, or clear search buttons.
     document.addEventListener('click', (e) => {
-      if (!e.target.closest('.action-kebab-btn') && !e.target.closest('.row-action-strip')) {
+      const kebabBtn = e.target.closest('.action-kebab-btn');
+      if (kebabBtn) {
+        openRowMenu(e, kebabBtn);
+        return;
+      }
+      const rowActionBtn = e.target.closest('[data-row-action]');
+      if (rowActionBtn) {
+        runRowAction(e, rowActionBtn.dataset.rowAction);
+        return;
+      }
+      if (!e.target.closest('.row-action-strip')) {
         closeRowMenu();
       }
+      const clearSearchBtn = e.target.closest('[data-clear-search]');
+      if (clearSearchBtn) {
+        const input = document.getElementById(clearSearchBtn.dataset.clearSearch);
+        if (input) {
+          input.value = '';
+          clearSearchBtn.classList.remove('visible');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.focus();
+        }
+        return;
+      }
+      if (e.target.classList && e.target.classList.contains('modal-overlay') && e.target.classList.contains('open')) {
+        if (e.target.id === 'modal-confirm') {
+          resolveConfirm(false);
+        } else if (e.target.id === 'modal-ledger') {
+          e.target.remove();
+        } else if (e.target.id) {
+          closeModal(e.target.id);
+        }
+        return;
+      }
+      const closeModalEl = e.target.closest('[data-close-modal]');
+      if (closeModalEl) {
+        closeModal(closeModalEl.dataset.closeModal);
+        return;
+      }
+      const openModalEl = e.target.closest('[data-open-modal]');
+      if (openModalEl) {
+        openModal(openModalEl.dataset.openModal);
+        return;
+      }
+      const removeEl = e.target.closest('[data-remove-el]');
+      if (removeEl) {
+        const target = document.getElementById(removeEl.dataset.removeEl);
+        if (target) target.remove();
+        return;
+      }
+      const actionEl = e.target.closest('[data-action]');
+      if (actionEl) {
+        dispatchClickAction(actionEl.dataset.action, e, actionEl);
+      }
+    });
+    document.addEventListener('change', (e) => {
+      const el = e.target.closest('[data-change-action]');
+      if (el) dispatchChangeAction(el.dataset.changeAction, e, el);
+    });
+    document.addEventListener('input', (e) => {
+      const searchWrap = e.target.closest('.bills-search-wrap');
+      if (searchWrap) {
+        const clr = searchWrap.querySelector('.search-clear-btn');
+        if (clr) clr.classList.toggle('visible', e.target.value.length > 0);
+      }
+      const el = e.target.closest('[data-input-action]');
+      if (el) dispatchInputAction(el.dataset.inputAction, e, el);
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeRowMenu();
+      if (e.key !== 'Escape') return;
+      const confirmModal = document.getElementById('modal-confirm');
+      if (confirmModal && confirmModal.classList.contains('open')) {
+        resolveConfirm(false);
+        return;
+      }
+      if (openActionRow) {
+        closeRowMenu();
+        return;
+      }
+      if (document.querySelector('#bd-footer .bd-menu-wrap.open, .dash-dropdown.open')) {
+        return;
+      }
+      const openModals = document.querySelectorAll('.modal-overlay.open');
+      if (openModals.length > 0) {
+        const top = openModals[openModals.length - 1];
+        if (top.id === 'modal-ledger') top.remove();
+        else if (top.id) closeModal(top.id);
+      }
     });
+
+    document.getElementById('confirm-modal-close')?.addEventListener('click', () => resolveConfirm(false));
+    document.getElementById('confirm-modal-cancel')?.addEventListener('click', () => resolveConfirm(false));
+    document.getElementById('confirm-modal-ok')?.addEventListener('click', () => resolveConfirm(true));
 
     if (navCollapsed) nav.classList.add('collapsed');
     collapseBtn.addEventListener('click', toggleNav);
@@ -233,6 +317,31 @@ var App = window.App = (() => {
   }
 
   // ── Modals ──
+  let confirmResolver = null;
+
+  function resolveConfirm(result) {
+    closeModal('modal-confirm');
+    if (confirmResolver) {
+      const fn = confirmResolver;
+      confirmResolver = null;
+      fn(!!result);
+    }
+  }
+
+  function confirmAction(message, { title = 'Confirm Action', confirmLabel = 'Confirm', danger = true } = {}) {
+    if (confirmResolver) resolveConfirm(false);
+    document.getElementById('confirm-modal-title').textContent = title;
+    document.getElementById('confirm-modal-msg').textContent = message;
+    const okBtn = document.getElementById('confirm-modal-ok');
+    okBtn.textContent = confirmLabel;
+    okBtn.className = danger ? 'btn btn-danger' : 'btn btn-primary';
+    openModal('modal-confirm');
+    setTimeout(() => okBtn.focus(), 30);
+    return new Promise((resolve) => {
+      confirmResolver = resolve;
+    });
+  }
+
   function openModal(id) {
     const el = document.getElementById(id);
     if (el) el.classList.add('open');
@@ -254,18 +363,18 @@ var App = window.App = (() => {
     const tiles = items.map((item, idx) => {
       const toneClass = item.tone ? ` tone-${item.tone}` : '';
       const dangerClass = item.danger ? ' danger' : '';
-      return `<button type="button" class="action-menu-item${toneClass}${dangerClass}" onclick="App.runRowAction(event, '${baseId}:${idx}')">` +
+      return `<button type="button" class="action-menu-item${toneClass}${dangerClass}" data-row-action="${baseId}:${idx}">` +
         `${item.icon ? `<span data-lucide="${escapeHtml(item.icon)}"></span>` : ''}` +
         `<span>${escapeHtml(item.label)}</span></button>`;
     }).join('');
-    return `<button type="button" class="action-kebab-btn" title="Actions" onclick="App.openRowMenu(event)"><span data-lucide="more-vertical"></span></button>` +
+    return `<button type="button" class="action-kebab-btn" title="Actions"><span data-lucide="more-vertical"></span></button>` +
       `<div class="row-action-strip">${tiles}</div>`;
   }
 
-  function openRowMenu(event) {
+  function openRowMenu(event, btnEl = null) {
     event.stopPropagation();
-    const btn = event.currentTarget;
-    const row = btn.closest('tr');
+    const btn = btnEl || event.currentTarget;
+    const row = btn ? btn.closest('tr') : null;
     if (!row) return;
 
     if (openActionRow === row && row.classList.contains('row-actions-open')) {
@@ -310,6 +419,99 @@ var App = window.App = (() => {
     toastTimer = setTimeout(() => toast.classList.remove('show'), 3200);
   }
 
+  function dispatchClickAction(action, event) {
+    const map = {
+      'auth-unlock': () => Auth.unlock(),
+      'auth-logout': () => Auth.logout(),
+      'nav-close-mobile': () => closeMobileNav(),
+      'nav-toggle': () => toggleNav(),
+      'dash-toggle-month': () => AppDashboard.toggleDropdown('month', event),
+      'dash-toggle-tenant': () => AppDashboard.toggleDropdown('tenant', event),
+      'dash-stop-prop': () => event.stopPropagation(),
+      'ten-open-prop': () => AppTenants.openPropertyModal(),
+      'ten-open-tenant': () => AppTenants.openTenantModal(),
+      'ten-toggle-props': () => AppTenants.togglePropertiesCollapse(),
+      'ten-save-prop': () => AppTenants.saveProperty(),
+      'ten-save-tenant': () => AppTenants.saveTenant(),
+      'vac-rent-prorated': () => AppVacate.setRentMode('prorated'),
+      'vac-rent-full': () => AppVacate.setRentMode('full'),
+      'vac-rent-zero': () => AppVacate.setRentMode('zero'),
+      'vac-submit': () => AppVacate.submit(),
+      'bills-load-preview': () => AppBills.loadPreview(),
+      'bills-open-new': () => AppBills.openNewBillModal(),
+      'bills-batch-generate': () => AppBills.createBatchSelected(),
+      'bills-close-preview': () => AppBills.closePreview(),
+      'bills-clear-month': () => AppBills.clearMonthFilter(),
+      'bills-create-single': () => AppBills.createSingleBill(),
+      'bills-share-copy': () => AppBills.sendShareChannel('copy'),
+      'bills-share-email': () => AppBills.sendShareChannel('email'),
+      'bills-share-sms': () => AppBills.sendShareChannel('sms'),
+      'bills-share-whatsapp': () => AppBills.sendShareChannel('whatsapp'),
+      'coll-save': () => AppCollections.savePayment(),
+      'exp-open': () => AppExpenses.openExpenseModal(),
+      'exp-save': () => AppExpenses.saveExpense(),
+      'cn-open': () => AppCreditNotes.openModal(),
+      'cn-save': () => AppCreditNotes.saveNote(),
+      'rep-export': () => AppReports.exportBackup(),
+      'rep-restore': () => AppReports.doRestore(),
+      'set-save-billing': () => AppSettings.saveBilling(),
+      'set-save-printer': () => AppSettings.savePrinter(),
+      'set-test-printer': () => AppSettings.testPrinter(),
+      'set-set-pin': () => AppSettings.setPIN(),
+      'set-disable-pin': () => AppSettings.disablePIN(),
+      'set-save-db': () => AppSettings.saveDBPath(),
+      'set-reset-db': () => AppSettings.resetDBPath(),
+    };
+    const fn = map[action];
+    if (fn) fn();
+  }
+
+  function dispatchChangeAction(action, _event, el) {
+    const map = {
+      'dash-month': () => AppDashboard.onMonthChange(el.value),
+      'dash-tenant': () => AppDashboard.onTenantChange(el.value),
+      'ten-prop-filter': () => AppTenants.renderTenants(),
+      'ten-show-inactive': () => AppTenants.loadTenants(),
+      'ten-water-mode': () => AppTenants.toggleTenantWaterFields(),
+      'vac-date': () => AppVacate.onDateChange(),
+      'vac-month': () => AppVacate.onMonthChange(),
+      'vac-water-mode': () => AppVacate.toggleWaterMode(),
+      'vac-apply-deposit': () => AppVacate.recalcSummary(),
+      'bills-batch-month': () => AppBills.onBatchMonthChange(),
+      'bills-select-all': () => AppBills.toggleAllPreview(el.checked),
+      'bills-month-filter': () => AppBills.loadBills(),
+      'bills-status-filter': () => AppBills.renderBills(),
+      'bills-nb-tenant': () => AppBills.onNewBillTenantChange(),
+      'bills-nb-water-mode': () => AppBills.toggleNewBillWaterMode(),
+      'coll-bill-select': () => AppCollections.onBillSelect(),
+      'exp-filter': () => AppExpenses.renderExpenses(),
+    };
+    const fn = map[action];
+    if (fn) fn();
+  }
+
+  function dispatchInputAction(action, _event, el) {
+    const map = {
+      'dash-tenant-search': () => AppDashboard.filterTenantMenu(el.value),
+      'ten-search': () => AppTenants.renderTenants(),
+      'ten-pay-preview': () => AppTenants.updatePaymentPreview(),
+      'ten-pay-ifsc': () => AppTenants.onIfscInput(),
+      'vac-maint': () => AppVacate.onFieldEdit('maint'),
+      'vac-rent': () => AppVacate.onRentInput(),
+      'vac-eb': () => AppVacate.recalcEB(),
+      'vac-summary': () => AppVacate.recalcSummary(),
+      'vac-water': () => AppVacate.recalcWater(),
+      'vac-water-amt': () => AppVacate.onFieldEdit('water_amount'),
+      'bills-search': () => AppBills.renderBills(),
+      'bills-nb-totals': () => AppBills.recalcNewBillTotals(),
+      'bills-nb-eb': () => AppBills.recalcNewBillEB(),
+      'bills-nb-water': () => AppBills.recalcNewBillWater(),
+      'coll-extra': () => AppCollections.onExtraChange(),
+    };
+    const fn = map[action];
+    if (fn) fn();
+  }
+
   return {
     init,
     Auth,
@@ -319,6 +521,7 @@ var App = window.App = (() => {
     closeMobileNav,
     openModal,
     closeModal,
+    confirm: confirmAction,
     actionMenuButton,
     openRowMenu,
     runRowAction,

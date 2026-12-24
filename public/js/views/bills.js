@@ -45,7 +45,56 @@ var AppBills = window.AppBills = (() => {
     return `${y}-${String(m + 1).padStart(2, '0')}-${String(Math.min(dueDay, lastDay)).padStart(2, '0')}`;
   }
 
+  let previewListenersBound = false;
+  let footerListenersBound = false;
+
+  function closeFooterMenus() {
+    document.querySelectorAll('#bd-footer .bd-menu-wrap.open').forEach((wrap) => {
+      wrap.classList.remove('open');
+      const trig = wrap.querySelector('[data-bd-menu]');
+      if (trig) trig.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function bindFooterListeners() {
+    if (footerListenersBound) return;
+    footerListenersBound = true;
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#bd-footer .bd-menu-wrap')) {
+        closeFooterMenus();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeFooterMenus();
+    });
+  }
+
+  function bindPreviewListeners() {
+    bindFooterListeners();
+    if (previewListenersBound) return;
+    const readyList = document.getElementById('preview-ready-list');
+    if (!readyList) return;
+    previewListenersBound = true;
+    readyList.addEventListener('change', (e) => {
+      const target = e.target;
+      const tid = parseInt(target.dataset?.tenant || '', 10);
+      if (!tid) return;
+      if (target.classList.contains('preview-check')) {
+        onPreviewCheckChange(tid);
+      } else if (target.dataset.batchRole === 'water-mode') {
+        togglePreviewWaterMode(tid);
+      }
+    });
+    readyList.addEventListener('input', (e) => {
+      const target = e.target;
+      const tid = parseInt(target.dataset?.tenant || '', 10);
+      if (!tid || target.dataset.batchRole !== 'calc') return;
+      updatePreviewRow(tid);
+    });
+  }
+
   async function init() {
+    bindPreviewListeners();
     const batchMonthEl = document.getElementById('batch-month');
     if (!batchMonthEl.value) {
       batchMonthEl.value = defaultBillingMonth();
@@ -120,7 +169,7 @@ var AppBills = window.AppBills = (() => {
       card.innerHTML = `
         <div class="batch-item-head">
           <label class="batch-item-title">
-            <input type="checkbox" class="preview-check" data-tenant="${tid}" checked onchange="AppBills.onPreviewCheckChange(${tid})">
+            <input type="checkbox" class="preview-check" data-tenant="${tid}" checked>
             <strong>${escapeHtml(item.tenant_name)}</strong>
             ${item.property_name ? `<span class="batch-item-prop">${escapeHtml(item.property_name)}</span>` : ''}
           </label>
@@ -140,15 +189,15 @@ var AppBills = window.AppBills = (() => {
             <div class="batch-input-row-3">
               <label class="batch-mini-field">
                 <span>Prev</span>
-                <input type="number" id="eb-prev-${tid}" class="form-input batch-input" value="${item.eb_prev_reading || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="eb-prev-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" value="${item.eb_prev_reading || 0}" step="0.01" min="0">
               </label>
               <label class="batch-mini-field">
                 <span>Curr</span>
-                <input type="number" id="eb-curr-${tid}" class="form-input batch-input" placeholder="Curr" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="eb-curr-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" placeholder="Curr" step="0.01" min="0">
               </label>
               <label class="batch-mini-field">
                 <span>Rate ₹/u</span>
-                <input type="number" id="eb-rate-${tid}" class="form-input batch-input" value="${API.paiseToRupees(item.eb_rate || 0)}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="eb-rate-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" value="${API.paiseToRupees(item.eb_rate || 0)}" step="0.01" min="0">
               </label>
             </div>
           </div>
@@ -157,7 +206,7 @@ var AppBills = window.AppBills = (() => {
             <div class="batch-field-top">
               <span style="display:inline-flex;align-items:center;gap:0.4rem;">
                 <span>Water</span>
-                <select id="w-mode-${tid}" class="batch-water-select" onchange="AppBills.togglePreviewWaterMode(${tid})">
+                <select id="w-mode-${tid}" data-tenant="${tid}" data-batch-role="water-mode" class="batch-water-select">
                   <option value="fixed" ${wm === 'fixed' ? 'selected' : ''}>Fixed</option>
                   <option value="unit" ${wm === 'unit' ? 'selected' : ''}>Unit</option>
                 </select>
@@ -167,21 +216,21 @@ var AppBills = window.AppBills = (() => {
             <div id="w-fixed-wrap-${tid}" style="display:${wm === 'fixed' ? 'block' : 'none'};">
               <label class="batch-mini-field">
                 <span>Fixed Amount ₹</span>
-                <input type="number" id="w-fixed-${tid}" class="form-input batch-input" value="${API.paiseToRupees(item.water_fixed || 0)}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="w-fixed-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" value="${API.paiseToRupees(item.water_fixed || 0)}" step="0.01" min="0">
               </label>
             </div>
             <div id="w-unit-wrap-${tid}" class="batch-input-row-3" style="display:${wm === 'unit' ? 'grid' : 'none'};">
               <label class="batch-mini-field">
                 <span>Prev</span>
-                <input type="number" id="w-prev-${tid}" class="form-input batch-input" value="${item.water_prev_reading || 0}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="w-prev-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" value="${item.water_prev_reading || 0}" step="0.01" min="0">
               </label>
               <label class="batch-mini-field">
                 <span>Curr</span>
-                <input type="number" id="w-curr-${tid}" class="form-input batch-input" placeholder="Curr" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="w-curr-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" placeholder="Curr" step="0.01" min="0">
               </label>
               <label class="batch-mini-field">
                 <span>Rate ₹/u</span>
-                <input type="number" id="w-rate-${tid}" class="form-input batch-input" value="${API.paiseToRupees(item.water_rate || 0)}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="w-rate-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" value="${API.paiseToRupees(item.water_rate || 0)}" step="0.01" min="0">
               </label>
             </div>
           </div>
@@ -193,15 +242,15 @@ var AppBills = window.AppBills = (() => {
             <div class="batch-input-row-3">
               <label class="batch-mini-field">
                 <span>Maint ₹</span>
-                <input type="number" id="maint-${tid}" class="form-input batch-input" value="${API.paiseToRupees(item.maintenance_charge || 0)}" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="maint-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" value="${API.paiseToRupees(item.maintenance_charge || 0)}" step="0.01" min="0">
               </label>
               <label class="batch-mini-field">
                 <span>Discount ₹</span>
-                <input type="number" id="disc-${tid}" class="form-input batch-input" value="0" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="disc-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" value="0" step="0.01" min="0">
               </label>
               <label class="batch-mini-field">
                 <span>Extra Fee ₹</span>
-                <input type="number" id="extra-${tid}" class="form-input batch-input" value="0" step="0.01" min="0" oninput="AppBills.updatePreviewRow(${tid})">
+                <input type="number" id="extra-${tid}" data-tenant="${tid}" data-batch-role="calc" class="form-input batch-input" value="0" step="0.01" min="0">
               </label>
             </div>
             <input type="text" id="extra-note-${tid}" class="form-input batch-note-input" placeholder="Extra fee reason (optional)">
@@ -539,7 +588,7 @@ var AppBills = window.AppBills = (() => {
       if (b.maintenance_charge > 0) extras.push(`Maint ${API.formatINR(b.maintenance_charge)}`);
       if (b.eb_amount > 0) extras.push(`EB ${API.formatINR(b.eb_amount)}`);
       if (b.water_amount > 0) extras.push(`Water ${API.formatINR(b.water_amount)}`);
-      if (b.extra_charge > 0) extras.push(`${b.extra_charge_note || 'Late Fee'} ${API.formatINR(b.extra_charge)}`);
+      if (b.extra_charge > 0) extras.push(`${escapeHtml(b.extra_charge_note || 'Late Fee')} ${API.formatINR(b.extra_charge)}`);
       if (b.previous_balance > 0) extras.push(`Arr ${API.formatINR(b.previous_balance)}`);
       if (b.deposit_adjusted > 0) extras.push(`Dep -${API.formatINR(b.deposit_adjusted)}`);
       const vacateTag = b.bill_type === 'VACATE'
@@ -573,7 +622,7 @@ var AppBills = window.AppBills = (() => {
         <td class="amount-inr">${API.formatINR(b.total_amount || 0)}</td>
         <td class="amount-inr">${API.formatINR(b.paid_amount || 0)}</td>
         <td class="amount-inr"><strong>${API.formatINR(balance)}</strong></td>
-        <td><span class="status-badge status-${b.status}">${b.status}</span>${carriedTag}</td>
+        <td><span class="status-badge status-${escapeHtml(b.status)}">${escapeHtml(b.status)}</span>${carriedTag}</td>
         <td class="actions-cell">${App.actionMenuButton(actions)}</td>
       `;
       tbody.appendChild(tr);
@@ -917,15 +966,15 @@ var AppBills = window.AppBills = (() => {
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="bde-eb-prev">EB Prev</label>
-            <input type="number" id="bde-eb-prev" class="form-input" step="0.01" min="0" value="${bill.eb_prev_reading || 0}" oninput="AppBills.recalcEditEB()">
+            <input type="number" id="bde-eb-prev" class="form-input" step="0.01" min="0" value="${bill.eb_prev_reading || 0}">
           </div>
           <div class="form-group">
             <label class="form-label" for="bde-eb-curr">EB Curr</label>
-            <input type="number" id="bde-eb-curr" class="form-input" step="0.01" min="0" value="${bill.eb_curr_reading || 0}" oninput="AppBills.recalcEditEB()">
+            <input type="number" id="bde-eb-curr" class="form-input" step="0.01" min="0" value="${bill.eb_curr_reading || 0}">
           </div>
           <div class="form-group">
             <label class="form-label" for="bde-eb-rate">EB Rate</label>
-            <input type="number" id="bde-eb-rate" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.eb_rate || 0)}" oninput="AppBills.recalcEditEB()">
+            <input type="number" id="bde-eb-rate" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.eb_rate || 0)}">
           </div>
           <div class="form-group">
             <label class="form-label" for="bde-eb-amount">EB Amount (₹)</label>
@@ -935,22 +984,22 @@ var AppBills = window.AppBills = (() => {
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="bde-w-mode">Water Mode</label>
-            <select id="bde-w-mode" class="form-input" onchange="AppBills.recalcEditWater()">
+            <select id="bde-w-mode" class="form-input">
               <option value="fixed" ${bill.water_mode !== 'unit' ? 'selected' : ''}>Fixed</option>
               <option value="unit" ${bill.water_mode === 'unit' ? 'selected' : ''}>Unit</option>
             </select>
           </div>
           <div class="form-group">
             <label class="form-label" for="bde-w-prev">Water Prev</label>
-            <input type="number" id="bde-w-prev" class="form-input" step="0.01" min="0" value="${bill.water_prev_reading || 0}" oninput="AppBills.recalcEditWater()">
+            <input type="number" id="bde-w-prev" class="form-input" step="0.01" min="0" value="${bill.water_prev_reading || 0}">
           </div>
           <div class="form-group">
             <label class="form-label" for="bde-w-curr">Water Curr</label>
-            <input type="number" id="bde-w-curr" class="form-input" step="0.01" min="0" value="${bill.water_curr_reading || 0}" oninput="AppBills.recalcEditWater()">
+            <input type="number" id="bde-w-curr" class="form-input" step="0.01" min="0" value="${bill.water_curr_reading || 0}">
           </div>
           <div class="form-group">
             <label class="form-label" for="bde-w-rate">Water Rate</label>
-            <input type="number" id="bde-w-rate" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.water_rate || 0)}" oninput="AppBills.recalcEditWater()">
+            <input type="number" id="bde-w-rate" class="form-input" step="0.01" min="0" value="${API.paiseToRupees(bill.water_rate || 0)}">
           </div>
           <div class="form-group">
             <label class="form-label" for="bde-w-amount">Water Amount (₹)</label>
@@ -968,8 +1017,8 @@ var AppBills = window.AppBills = (() => {
           </div>
         </div>
         <div class="toolbar">
-          <button class="btn btn-sm btn-primary" onclick="AppBills.saveBillEdit(${bill.id})">Save Changes</button>
-          <button class="btn btn-sm btn-outline" onclick="document.getElementById('bd-edit-box').style.display='none'">Cancel</button>
+          <button class="btn btn-sm btn-primary" id="bd-edit-save">Save Changes</button>
+          <button class="btn btn-sm btn-outline" id="bd-edit-cancel">Cancel</button>
         </div>
       </div>
 
@@ -982,18 +1031,96 @@ var AppBills = window.AppBills = (() => {
       </div>
     `;
 
+    ['bde-eb-prev', 'bde-eb-curr', 'bde-eb-rate'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', recalcEditEB);
+    });
+    ['bde-w-prev', 'bde-w-curr', 'bde-w-rate'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', recalcEditWater);
+    });
+    document.getElementById('bde-w-mode')?.addEventListener('change', recalcEditWater);
+    document.getElementById('bd-edit-save')?.addEventListener('click', () => saveBillEdit(bill.id));
+    document.getElementById('bd-edit-cancel')?.addEventListener('click', () => {
+      const box = document.getElementById('bd-edit-box');
+      if (box) box.style.display = 'none';
+      document.getElementById('bd-btn-edit')?.classList.remove('active');
+    });
+
     currentBillPDFTitle = `${bill.bill_number}${bill.tenant_name ? ' - ' + bill.tenant_name : ''}`;
-    document.getElementById('bd-footer').innerHTML = `
-      ${payments.length === 0 ? `<button class="btn btn-sm btn-danger" onclick="AppBills.deleteBill(${bill.id})">Delete Bill</button>` : ''}
-      <button class="btn btn-sm btn-outline" onclick="document.getElementById('bd-edit-box').style.display='block'">Edit</button>
-      <button class="btn btn-sm btn-outline" onclick="AppBills.quickShare(${bill.id}, 'copy')">Copy Text</button>
-      <button class="btn btn-sm btn-outline" onclick="AppBills.quickShare(${bill.id}, 'email')">Email</button>
-      <button class="btn btn-sm btn-outline" onclick="AppBills.quickShare(${bill.id}, 'sms')">SMS</button>
-      <button class="btn btn-sm btn-success" onclick="AppBills.quickShare(${bill.id}, 'whatsapp')">WhatsApp</button>
-      <button class="btn btn-sm btn-outline" onclick="AppBills.printPDF()">Print / PDF</button>
-      <button class="btn btn-sm btn-outline" onclick="AppBills.printBill(${bill.id})">Print POS</button>
-      ${!bill.carried_to_bill_id && balance > 0 ? `<button class="btn btn-sm btn-primary" onclick="App.closeModal('modal-bill-detail');AppBills.openCollectionModal(${bill.id});">Record Payment</button>` : ''}
+    bindFooterListeners();
+    const footerEl = document.getElementById('bd-footer');
+    const isSettled = !bill.carried_to_bill_id && balance === 0;
+    footerEl.innerHTML = `
+      <div class="bd-footer-left">
+        ${payments.length === 0 ? `<button type="button" class="btn btn-sm btn-ghost-danger" data-bd-act="delete" title="Delete bill"><span data-lucide="trash-2"></span><span>Delete</span></button>` : ''}
+        <button type="button" class="btn btn-sm btn-outline" id="bd-btn-edit" data-bd-act="edit"><span data-lucide="pencil"></span><span>Edit</span></button>
+        ${isSettled ? `<span class="bd-settled-pill"><span data-lucide="check-circle-2"></span><span>Paid in full</span></span>` : ''}
+      </div>
+      <div class="bd-footer-right">
+        <div class="bd-menu-wrap">
+          <button type="button" class="btn btn-sm btn-outline" data-bd-menu="print" aria-haspopup="menu" aria-expanded="false">
+            <span data-lucide="printer"></span><span>Print</span><span data-lucide="chevron-down"></span>
+          </button>
+          <div class="bd-popover" role="menu">
+            <button type="button" class="bd-popover-item" role="menuitem" data-bd-act="print-pdf"><span data-lucide="file-down"></span><span>Print / Save PDF</span></button>
+            <button type="button" class="bd-popover-item" role="menuitem" data-bd-act="print-pos"><span data-lucide="receipt"></span><span>Thermal POS Receipt</span></button>
+          </div>
+        </div>
+        <div class="bd-menu-wrap">
+          <div class="bd-split-btn">
+            <button type="button" class="btn btn-sm btn-success" data-bd-act="share-sms"><span data-lucide="message-square"></span><span>Send SMS</span></button>
+            <button type="button" class="btn btn-sm btn-success bd-split-caret" data-bd-menu="share" aria-label="More share options" aria-haspopup="menu" aria-expanded="false"><span data-lucide="chevron-down"></span></button>
+          </div>
+          <div class="bd-popover" role="menu">
+            <button type="button" class="bd-popover-item" role="menuitem" data-bd-act="share-whatsapp"><span data-lucide="message-circle"></span><span>WhatsApp</span></button>
+            <button type="button" class="bd-popover-item" role="menuitem" data-bd-act="share-copy"><span data-lucide="copy"></span><span>Copy Bill Text</span></button>
+            <button type="button" class="bd-popover-item" role="menuitem" data-bd-act="share-email"><span data-lucide="mail"></span><span>Send Email</span></button>
+            <button type="button" class="bd-popover-item" role="menuitem" data-bd-act="share-modal"><span data-lucide="sliders-horizontal"></span><span>Edit &amp; Share…</span></button>
+          </div>
+        </div>
+        ${!bill.carried_to_bill_id && balance > 0 ? `<button type="button" class="btn btn-sm btn-primary bd-primary-cta" data-bd-act="collect"><span data-lucide="indian-rupee"></span><span>Record Payment</span></button>` : ''}
+      </div>
     `;
+    footerEl.onclick = (e) => {
+      const menuBtn = e.target.closest('[data-bd-menu]');
+      if (menuBtn) {
+        e.stopPropagation();
+        const wrap = menuBtn.closest('.bd-menu-wrap');
+        const wasOpen = wrap && wrap.classList.contains('open');
+        closeFooterMenus();
+        if (wrap && !wasOpen) {
+          wrap.classList.add('open');
+          menuBtn.setAttribute('aria-expanded', 'true');
+        }
+        return;
+      }
+      const btn = e.target.closest('[data-bd-act]');
+      if (!btn) return;
+      closeFooterMenus();
+      const act = btn.dataset.bdAct;
+      if (act === 'delete') deleteBill(bill.id);
+      else if (act === 'edit') {
+        const box = document.getElementById('bd-edit-box');
+        if (box) {
+          const open = box.style.display !== 'block';
+          box.style.display = open ? 'block' : 'none';
+          document.getElementById('bd-btn-edit')?.classList.toggle('active', open);
+          if (open) {
+            box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            document.getElementById('bde-rent')?.focus();
+          }
+        }
+      } else if (act === 'share-copy') quickShare(bill.id, 'copy');
+      else if (act === 'share-email') quickShare(bill.id, 'email');
+      else if (act === 'share-sms') quickShare(bill.id, 'sms');
+      else if (act === 'share-whatsapp') quickShare(bill.id, 'whatsapp');
+      else if (act === 'share-modal') shareBill(bill.id);
+      else if (act === 'print-pdf') printPDF();
+      else if (act === 'print-pos') printBill(bill.id);
+      else if (act === 'collect') {
+        App.closeModal('modal-bill-detail');
+        openCollectionModal(bill.id);
+      }
+    };
     App.refreshIcons();
   }
 
@@ -1049,7 +1176,7 @@ var AppBills = window.AppBills = (() => {
   }
 
   async function deleteBill(id) {
-    if (!confirm('Soft-delete this bill? Any carried arrears will be restored to prior bills.')) return;
+    if (!(await App.confirm('Soft-delete this bill? Any carried arrears will be restored to prior bills.', { title: 'Delete Bill', confirmLabel: 'Delete' }))) return;
     try {
       await API.deleteBill(id);
       App.closeModal('modal-bill-detail');
@@ -1078,7 +1205,7 @@ var AppBills = window.AppBills = (() => {
 
     const isVacate = bill.bill_type === 'VACATE';
     const lines = [
-      `Dear ${tenantName},`,
+      `Hi ${tenantName},`,
       '',
       isVacate
         ? `Here is your final vacate settlement bill for ${monthLabel}:`
@@ -1354,127 +1481,4 @@ var AppBills = window.AppBills = (() => {
     printBill,
     openCollectionModal,
   };
-})();
-
-var AppCollections = window.AppCollections = (() => {
-  let editingBillId = null;
-
-  function onBillSelect() {
-    const sel = document.getElementById('coll-bill-select');
-    const opt = sel.options[sel.selectedIndex];
-    const extraWrap = document.getElementById('coll-extra-wrap');
-    const extraEl = document.getElementById('coll-extra');
-    const extraNoteEl = document.getElementById('coll-extra-note');
-    const hintEl = document.getElementById('coll-extra-hint');
-    if (extraWrap) extraWrap.style.display = 'grid';
-    if (extraEl) extraEl.value = '0';
-    if (extraNoteEl) extraNoteEl.value = '';
-    if (hintEl) hintEl.textContent = '';
-    if (opt && opt.dataset.due !== undefined && !document.getElementById('coll-edit-id').value) {
-      document.getElementById('coll-amount').value = opt.dataset.due;
-    }
-  }
-
-  function onExtraChange() {
-    if (document.getElementById('coll-edit-id').value) return;
-    const sel = document.getElementById('coll-bill-select');
-    const opt = sel.options[sel.selectedIndex];
-    const due = parseFloat(opt && opt.dataset.due !== undefined ? opt.dataset.due : '0') || 0;
-    const extra = Math.max(0, Math.round((parseFloat(document.getElementById('coll-extra')?.value) || 0) * 100) / 100);
-    const total = Math.round((due + extra) * 100) / 100;
-    document.getElementById('coll-amount').value = total;
-    const hintEl = document.getElementById('coll-extra-hint');
-    if (hintEl) {
-      hintEl.textContent = extra > 0
-        ? `Bill due ${API.formatRupees(due)} + Extra ${API.formatRupees(extra)} = Collect ${API.formatRupees(total)}`
-        : '';
-    }
-  }
-
-  async function openEditPayment(paymentId, billId) {
-    try {
-      const payments = await API.getBillPayments(billId);
-      const p = (payments || []).find((x) => x.id === paymentId);
-      if (!p) return;
-      editingBillId = billId;
-      document.getElementById('coll-edit-id').value = paymentId;
-      document.getElementById('coll-modal-title').textContent = 'Edit Payment';
-      document.getElementById('coll-bill-group').style.display = 'none';
-      const extraWrap = document.getElementById('coll-extra-wrap');
-      const hintEl = document.getElementById('coll-extra-hint');
-      if (extraWrap) extraWrap.style.display = 'none';
-      if (hintEl) hintEl.textContent = '';
-      document.getElementById('coll-amount').value = API.paiseToRupees(p.amount);
-      document.getElementById('coll-method').value = p.payment_method;
-      document.getElementById('coll-date').value = (p.payment_date || '').slice(0, 10);
-      document.getElementById('coll-ref').value = p.reference_no || '';
-      document.getElementById('coll-notes').value = p.notes || '';
-      App.openModal('modal-collection');
-    } catch (err) {
-      App.showToast(err.message, 'error');
-    }
-  }
-
-  async function savePayment() {
-    const editId = document.getElementById('coll-edit-id').value;
-    const billId = parseInt(document.getElementById('coll-bill-select').value);
-    const amount = API.rupeesToPaise(document.getElementById('coll-amount').value);
-    const payment_method = document.getElementById('coll-method').value;
-    const payment_date = document.getElementById('coll-date').value;
-    const reference_no = document.getElementById('coll-ref').value.trim();
-    const notes = document.getElementById('coll-notes').value.trim();
-
-    if (!amount || amount <= 0) {
-      App.showToast('Enter a positive payment amount', 'error');
-      return;
-    }
-
-    try {
-      if (editId) {
-        await API.updatePayment(editId, { amount, payment_date, payment_method, reference_no, notes });
-        App.closeModal('modal-collection');
-        App.showToast('Payment updated', 'success');
-        if (editingBillId && document.getElementById('modal-bill-detail').classList.contains('open')) {
-          await AppBills.viewBill(editingBillId);
-        }
-      } else {
-        if (!billId) {
-          App.showToast('Select a bill', 'error');
-          return;
-        }
-        const extra_charge = Math.max(0, API.rupeesToPaise(document.getElementById('coll-extra')?.value));
-        const extra_charge_note = (document.getElementById('coll-extra-note')?.value || '').trim();
-        await API.recordPayment(billId, {
-          amount,
-          payment_date,
-          payment_method,
-          reference_no,
-          notes,
-          extra_charge,
-          extra_charge_note,
-        });
-        App.closeModal('modal-collection');
-        App.showToast('Payment recorded', 'success');
-      }
-      await AppBills.loadBills();
-      if (window.AppDashboard) AppDashboard.loadStats();
-    } catch (err) {
-      App.showToast('Payment failed: ' + err.message, 'error');
-    }
-  }
-
-  async function deletePayment(paymentId, billId) {
-    if (!confirm('Delete this payment record? Bill balance will be recalculated.')) return;
-    try {
-      await API.deletePayment(paymentId);
-      App.showToast('Payment deleted', 'success');
-      await AppBills.viewBill(billId);
-      await AppBills.loadBills();
-      if (window.AppDashboard) AppDashboard.loadStats();
-    } catch (err) {
-      App.showToast(err.message, 'error');
-    }
-  }
-
-  return { onBillSelect, onExtraChange, openEditPayment, savePayment, deletePayment };
 })();

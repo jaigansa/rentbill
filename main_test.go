@@ -52,6 +52,18 @@ func TestEmbeddedStaticServing(t *testing.T) {
 		if tc.url == "/" && strings.Contains(rec.Body.String(), "kiosk-home") {
 			t.Errorf("GET %s: unexpected kiosk-home markup in index.html", tc.url)
 		}
+		if tc.url == "/" {
+			csp := rec.Header().Get("Content-Security-Policy")
+			if !strings.Contains(csp, "script-src 'self';") || strings.Contains(csp, "script-src 'self' 'unsafe-inline'") {
+				t.Errorf("GET /: unexpected CSP script-src policy: %q", csp)
+			}
+			body := rec.Body.String()
+			for _, attr := range []string{"onclick=", "onchange=", "oninput=", "onsubmit="} {
+				if strings.Contains(strings.ToLower(body), attr) {
+					t.Errorf("GET /: index.html still contains inline handler %q", attr)
+				}
+			}
+		}
 	}
 }
 

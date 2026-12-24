@@ -12,10 +12,6 @@ var API = window.API = (() => {
     if (appToken) {
       headers['X-RentBill-Token'] = appToken;
     }
-    const sessionToken = localStorage.getItem('rb_session_token');
-    if (sessionToken) {
-      headers['Authorization'] = `Bearer ${sessionToken}`;
-    }
     return headers;
   }
 

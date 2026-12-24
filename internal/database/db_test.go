@@ -4,8 +4,11 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -1008,5 +1011,82 @@ func TestVacateBillSameMonthAsMonthlyAndKeepActiveSkipsFutureBatch(t *testing.T)
 	afterDelTen, _ := queries.GetTenantByID(db, ten.ID)
 	if afterDelTen.MoveOutDate != "" {
 		t.Fatalf("expected move_out_date cleared after deleting vacate bill, got %q", afterDelTen.MoveOutDate)
+	}
+}
+
+func TestBackupExcludesPINAndValidatesEnums(t *testing.T) {
+	db := setupTestDB(t)
+	if err := queries.SetPIN(db, "4321"); err != nil {
+		t.Fatalf("SetPIN: %v", err)
+	}
+	if err := queries.SetSetting(db, "landlord_name", "Owner"); err != nil {
+		t.Fatalf("SetSetting: %v", err)
+	}
+
+	raw, err := queries.ExportBackup(db)
+	if err != nil {
+		t.Fatalf("ExportBackup: %v", err)
+	}
+	if strings.Contains(string(raw), "app_pin") {
+		t.Fatalf("exported backup leaked app_pin setting: %s", string(raw))
+	}
+
+	// Restoring a backup containing app_pin entries must not overwrite the existing PIN.
+	var parsed queries.BackupData
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("unmarshal backup: %v", err)
+	}
+	parsed.Settings = append(parsed.Settings, queries.SettingEntry{Key: "app_pin", Value: "tampered"})
+	parsed.Settings = append(parsed.Settings, queries.SettingEntry{Key: "app_pin_hash", Value: "tampered"})
+	tampered, _ := json.Marshal(parsed)
+	if err := queries.RestoreBackup(db, tampered); err != nil {
+		t.Fatalf("RestoreBackup: %v", err)
+	}
+	ok, err := queries.VerifyPIN(db, "4321")
+	if err != nil || !ok {
+		t.Fatalf("expected original PIN 4321 preserved after restore, ok=%v err=%v", ok, err)
+	}
+
+	// Invalid bill status in backup must be rejected.
+	parsed.Bills = append(parsed.Bills, &database.Bill{
+		ID:           1,
+		BillNumber:   "RB-1",
+		TenantID:     1,
+		PropertyID:   1,
+		BillingMonth: "2026-12",
+		Status:       "<script>alert(1)</script>",
+	})
+	badBackup, _ := json.Marshal(parsed)
+	if err := queries.RestoreBackup(db, badBackup); err == nil {
+		t.Fatal("expected RestoreBackup to reject invalid bill status")
+	}
+}
+
+func TestDBFilePermissions(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dbPath := filepath.Join(t.TempDir(), "perm.db")
+	db, err := database.InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("InitDB: %v", err)
+	}
+	defer db.Close()
+
+	info, err := os.Stat(dbPath)
+	if err != nil {
+		t.Fatalf("stat db: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("expected DB file mode 0600, got %04o", perm)
+	}
+
+	if err := database.SaveDBPath(dbPath); err != nil {
+		t.Fatalf("SaveDBPath: %v", err)
+	}
+	cfgInfo, err := os.Stat(database.ResolveConfigDBPathFile())
+	if err != nil {
+		t.Fatalf("stat db_path config: %v", err)
+	}
+	if perm := cfgInfo.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("expected db_path config mode 0600, got %04o", perm)
 	}
 }

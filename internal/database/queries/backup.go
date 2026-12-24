@@ -3,6 +3,7 @@ package queries
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"rentbill/internal/database"
 )
@@ -80,7 +81,7 @@ func ExportBackup(db *database.DB) ([]byte, error) {
 }
 
 func exportSettings(db *database.DB) ([]SettingEntry, error) {
-	rows, err := db.Query(`SELECT key, value FROM app_settings ORDER BY key ASC`)
+	rows, err := db.Query(`SELECT key, value FROM app_settings WHERE LOWER(key) NOT LIKE 'app_pin%' ORDER BY key ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +111,7 @@ func RestoreBackup(db *database.DB, data []byte) error {
 	}
 	defer tx.Rollback()
 
-	// Clear all tables in reverse FK dependency order.
+	// Clear all tables in reverse FK dependency order, preserving PIN credentials.
 	clearOrder := []string{
 		`DELETE FROM credit_notes`,
 		`DELETE FROM payments`,
@@ -118,7 +119,7 @@ func RestoreBackup(db *database.DB, data []byte) error {
 		`DELETE FROM tenants`,
 		`DELETE FROM expenses`,
 		`DELETE FROM properties`,
-		`DELETE FROM app_settings`,
+		`DELETE FROM app_settings WHERE LOWER(key) NOT LIKE 'app_pin%'`,
 	}
 	for _, stmt := range clearOrder {
 		if _, err := tx.Exec(stmt); err != nil {
@@ -172,9 +173,20 @@ func RestoreBackup(db *database.DB, data []byte) error {
 		if wm == "" {
 			wm = "fixed"
 		}
+		if wm != "fixed" && wm != "unit" {
+			return fmt.Errorf("restore bill %d: invalid water_mode %q", b.ID, wm)
+		}
 		bt := b.BillType
 		if bt == "" {
 			bt = "MONTHLY"
+		}
+		if bt != "MONTHLY" && bt != "VACATE" {
+			return fmt.Errorf("restore bill %d: invalid bill_type %q", b.ID, bt)
+		}
+		switch b.Status {
+		case "DRAFT", "SENT", "PARTIAL", "PAID", "OVERDUE":
+		default:
+			return fmt.Errorf("restore bill %d: invalid status %q", b.ID, b.Status)
 		}
 		if _, err := tx.Exec(`
 			INSERT INTO bills (id, bill_number, tenant_id, property_id, billing_month, bill_type, vacate_date, issue_date, due_date,
@@ -235,19 +247,32 @@ func RestoreBackup(db *database.DB, data []byte) error {
 		if cn.BillID != nil && *cn.BillID > 0 {
 			billID = *cn.BillID
 		}
+		cnStatus := cn.Status
+		if cnStatus == "" {
+			cnStatus = "ACTIVE"
+		}
+		switch cnStatus {
+		case "ACTIVE", "APPLIED", "VOID":
+		default:
+			return fmt.Errorf("restore credit note %d: invalid status %q", cn.ID, cnStatus)
+		}
 		if _, err := tx.Exec(`
 			INSERT INTO credit_notes (id, credit_number, tenant_id, property_id, bill_id, amount, reason, issue_date, status, created_at, deleted_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			cn.ID, cn.CreditNumber, cn.TenantID, cn.PropertyID, billID, FloatFromPaise(cn.Amount), cn.Reason, cn.IssueDate, cn.Status, cn.CreatedAt, deletedAt,
+			cn.ID, cn.CreditNumber, cn.TenantID, cn.PropertyID, billID, FloatFromPaise(cn.Amount), cn.Reason, cn.IssueDate, cnStatus, cn.CreatedAt, deletedAt,
 		); err != nil {
 			return fmt.Errorf("restore credit note %d: %w", cn.ID, err)
 		}
 	}
 
 	for _, s := range backup.Settings {
+		k := strings.TrimSpace(s.Key)
+		if k == "" || strings.HasPrefix(strings.ToLower(k), "app_pin") {
+			continue
+		}
 		if _, err := tx.Exec(`
 			INSERT INTO app_settings(key, value) VALUES(?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, s.Key, s.Value,
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, s.Value,
 		); err != nil {
 			return fmt.Errorf("restore setting %s: %w", s.Key, err)
 		}

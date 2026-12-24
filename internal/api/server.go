@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,6 +12,12 @@ import (
 
 	"rentbill/internal/database"
 )
+
+type pinAttemptState struct {
+	fails       int
+	lockedUntil time.Time
+	lastSeen    time.Time
+}
 
 // Server holds all dependencies for API handlers.
 type Server struct {
@@ -24,15 +31,17 @@ type Server struct {
 	LANURLs       []string
 	IsLANShared   bool
 
-	dbMu           sync.RWMutex
-	pinMu          sync.Mutex
-	pinFails       int
-	pinLockedUntil time.Time
+	dbMu        sync.RWMutex
+	pinMu       sync.Mutex
+	pinAttempts map[string]*pinAttemptState
 }
 
 // NewServer creates a new Server instance.
 func NewServer(db *database.DB) *Server {
-	return &Server{DB: db}
+	return &Server{
+		DB:          db,
+		pinAttempts: make(map[string]*pinAttemptState),
+	}
 }
 
 // SetDBInfo stores the active database file path and whether it is locked by CLI/env.
@@ -91,30 +100,62 @@ func (s *Server) SetNetworkInfo(host, port string, lanURLs []string) {
 	s.LANURLs = lanURLs
 }
 
-func (s *Server) checkPINRateLimit() (bool, time.Duration) {
+func extractClientIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host
+	}
+	if r.RemoteAddr != "" {
+		return r.RemoteAddr
+	}
+	return "unknown"
+}
+
+func (s *Server) getPINState(ip string) *pinAttemptState {
+	if s.pinAttempts == nil {
+		s.pinAttempts = make(map[string]*pinAttemptState)
+	}
+	now := time.Now()
+	if len(s.pinAttempts) > 256 {
+		for k, st := range s.pinAttempts {
+			if now.Sub(st.lastSeen) > time.Hour && now.After(st.lockedUntil) {
+				delete(s.pinAttempts, k)
+			}
+		}
+	}
+	st, ok := s.pinAttempts[ip]
+	if !ok {
+		st = &pinAttemptState{}
+		s.pinAttempts[ip] = st
+	}
+	st.lastSeen = now
+	return st
+}
+
+func (s *Server) checkPINRateLimit(ip string) (bool, time.Duration) {
 	s.pinMu.Lock()
 	defer s.pinMu.Unlock()
-	if time.Now().Before(s.pinLockedUntil) {
-		return false, time.Until(s.pinLockedUntil)
+	st := s.getPINState(ip)
+	if time.Now().Before(st.lockedUntil) {
+		return false, time.Until(st.lockedUntil)
 	}
 	return true, 0
 }
 
-func (s *Server) recordPINFailure() {
+func (s *Server) recordPINFailure(ip string) {
 	s.pinMu.Lock()
 	defer s.pinMu.Unlock()
-	s.pinFails++
-	if s.pinFails >= 5 {
-		s.pinLockedUntil = time.Now().Add(60 * time.Second)
-		s.pinFails = 0
+	st := s.getPINState(ip)
+	st.fails++
+	if st.fails >= 5 {
+		st.lockedUntil = time.Now().Add(60 * time.Second)
+		st.fails = 0
 	}
 }
 
-func (s *Server) resetPINFailures() {
+func (s *Server) resetPINFailures(ip string) {
 	s.pinMu.Lock()
 	defer s.pinMu.Unlock()
-	s.pinFails = 0
-	s.pinLockedUntil = time.Time{}
+	delete(s.pinAttempts, ip)
 }
 
 // sendJSON writes a JSON response.

@@ -2,8 +2,29 @@
 
 var AppSettings = window.AppSettings = (() => {
   let pinEnabled = false;
+  let dbInfo = null;
+  let dbListenersBound = false;
+
+  function bindDBListeners() {
+    if (dbListenersBound) return;
+    dbListenersBound = true;
+    document.getElementById('set-db-path')?.addEventListener('input', syncDBButtons);
+  }
+
+  function syncDBButtons() {
+    const dbInput = document.getElementById('set-db-path');
+    const btnSave = document.getElementById('btn-db-save');
+    const btnReset = document.getElementById('btn-db-reset');
+    if (!dbInfo) return;
+    const locked = !!dbInfo.db_path_locked || !!dbInfo.is_lan_shared;
+    const curVal = (dbInput?.value || '').trim();
+    const unchanged = !curVal || curVal === (dbInfo.db_path || '');
+    if (btnSave) btnSave.disabled = locked || unchanged;
+    if (btnReset) btnReset.disabled = locked || !dbInfo.is_custom_db_path;
+  }
 
   async function init() {
+    bindDBListeners();
     await Promise.all([loadSettings(), loadPINStatus(), loadLANInfo()]);
   }
 
@@ -53,6 +74,7 @@ var AppSettings = window.AppSettings = (() => {
     const el = document.getElementById('set-lan-info');
     try {
       const info = await API.getInfo();
+      dbInfo = info || {};
       if (info.is_lan_shared && info.lan_urls && info.lan_urls.length > 0) {
         el.innerHTML = `LAN sharing is <strong>active</strong> on port ${escapeHtml(info.port)}:<br>` +
           info.lan_urls.map((u) => `<code class="selectable">${escapeHtml(u)}</code>`).join('<br>');
@@ -63,26 +85,27 @@ var AppSettings = window.AppSettings = (() => {
       const dbInput = document.getElementById('set-db-path');
       const dbSize = document.getElementById('set-db-size');
       const dbNote = document.getElementById('set-db-note');
-      const dbCopy = document.getElementById('set-db-copy');
-      const btnSave = document.getElementById('btn-db-save');
-      const btnReset = document.getElementById('btn-db-reset');
+      const modeCopy = document.getElementById('set-db-mode-copy');
+      const modeOpen = document.getElementById('set-db-mode-open');
 
       if (dbInput) dbInput.value = info.db_path || '';
       if (dbSize) dbSize.textContent = formatBytes(info.db_size_bytes || 0);
+      const locked = !!info.db_path_locked || !!info.is_lan_shared;
       if (dbNote) {
-        if (info.db_path_locked) {
+        if (info.is_lan_shared && !info.db_path_locked) {
+          dbNote.textContent = 'Database path changes are disabled in LAN sharing mode.';
+        } else if (info.db_path_locked) {
           dbNote.textContent = 'Locked by -db-path CLI flag or RENTBILL_DB_PATH environment variable.';
-        } else if (info.default_db_path) {
-          dbNote.innerHTML = `Default path: <code>${escapeHtml(info.default_db_path)}</code>`;
+        } else if (info.is_custom_db_path && info.default_db_path) {
+          dbNote.innerHTML = `Custom location active · Default: <code>${escapeHtml(info.default_db_path)}</code>`;
         } else {
-          dbNote.textContent = '';
+          dbNote.textContent = 'Currently using the default database location.';
         }
       }
-      const locked = !!info.db_path_locked;
       if (dbInput) dbInput.disabled = locked;
-      if (dbCopy) dbCopy.disabled = locked;
-      if (btnSave) btnSave.disabled = locked;
-      if (btnReset) btnReset.disabled = locked;
+      if (modeCopy) modeCopy.disabled = locked;
+      if (modeOpen) modeOpen.disabled = locked;
+      syncDBButtons();
     } catch (_) {
       el.textContent = '';
     }
@@ -153,10 +176,7 @@ var AppSettings = window.AppSettings = (() => {
       return;
     }
     try {
-      const res = await API.authSetPIN(newPin, curPin);
-      if (res.token) {
-        localStorage.setItem('rb_session_token', res.token);
-      }
+      await API.authSetPIN(newPin, curPin);
       App.showToast('PIN enabled & saved', 'success');
       await loadPINStatus();
       await App.Auth.check();
@@ -167,10 +187,9 @@ var AppSettings = window.AppSettings = (() => {
 
   async function disablePIN() {
     const curPin = document.getElementById('set-cur-pin').value.trim();
-    if (!confirm('Disable PIN protection?')) return;
+    if (!(await App.confirm('Disable PIN protection?', { title: 'Disable PIN', confirmLabel: 'Disable' }))) return;
     try {
       await API.authDisablePIN(curPin);
-      localStorage.removeItem('rb_session_token');
       App.showToast('PIN disabled', 'success');
       await loadPINStatus();
       await App.Auth.check();
@@ -181,28 +200,55 @@ var AppSettings = window.AppSettings = (() => {
 
   async function saveDBPath() {
     const path = document.getElementById('set-db-path').value.trim();
-    const copyCurrent = document.getElementById('set-db-copy').checked;
+    const copyCurrent = !!document.getElementById('set-db-mode-copy')?.checked;
     if (!path) {
       App.showToast('Enter a valid database file path', 'error');
       return;
+    }
+    if (dbInfo && path === dbInfo.db_path) {
+      App.showToast('Already using this database location', 'info');
+      return;
+    }
+    if (!copyCurrent) {
+      const ok = await App.confirm(
+        `Switch to "${path}"? If this file exists it will be opened; if it does not exist, a new empty database will be created there.`,
+        { title: 'Switch Database File', confirmLabel: 'Switch', danger: false }
+      );
+      if (!ok) return;
     }
     try {
       const res = await API.setDBPath({ path, copy_current: copyCurrent, reset: false });
       App.showToast(`Database switched to ${res.db_path}`, 'success');
       await init();
       await App.Auth.check();
+      if (window.AppDashboard) AppDashboard.loadStats();
     } catch (err) {
       App.showToast(err.message, 'error');
     }
   }
 
   async function resetDBPath() {
-    if (!confirm('Switch back to the default RentBill database path?')) return;
+    if (dbInfo && !dbInfo.is_custom_db_path) {
+      App.showToast('Already using the default database location', 'info');
+      return;
+    }
+    const defaultExists = !!(dbInfo && dbInfo.default_db_exists);
+    const defaultPath = (dbInfo && dbInfo.default_db_path) || 'the default path';
+    const msg = defaultExists
+      ? `Switch back to the existing default database at "${defaultPath}"? Your current custom database file will remain untouched.`
+      : `Copy your current data back to the default location ("${defaultPath}") and switch to it?`;
+    const ok = await App.confirm(msg, {
+      title: 'Reset Database Path',
+      confirmLabel: defaultExists ? 'Switch to Default' : 'Copy & Reset',
+      danger: false,
+    });
+    if (!ok) return;
     try {
-      const res = await API.setDBPath({ reset: true, copy_current: false });
+      const res = await API.setDBPath({ reset: true, copy_current: !defaultExists });
       App.showToast(`Database reset to ${res.db_path}`, 'success');
       await init();
       await App.Auth.check();
+      if (window.AppDashboard) AppDashboard.loadStats();
     } catch (err) {
       App.showToast(err.message, 'error');
     }

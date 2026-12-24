@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
   <title>RentBill — Rent Billing (INR)</title>
   <link rel="manifest" href="/manifest.json">
@@ -12,7 +12,9 @@
   <script src="/js/api.js" defer></script>
   <script src="/js/views/dashboard.js" defer></script>
   <script src="/js/views/tenants.js" defer></script>
+  <script src="/js/views/vacate.js" defer></script>
   <script src="/js/views/bills.js" defer></script>
+  <script src="/js/views/collections.js" defer></script>
   <script src="/js/views/expenses.js" defer></script>
   <script src="/js/views/credit_notes.js" defer></script>
   <script src="/js/views/reports.js" defer></script>
@@ -27,12 +29,12 @@
       <h2>RentBill Locked</h2>
       <p id="pin-lock-msg">Enter your 4-digit PIN to continue</p>
       <input type="password" id="pin-unlock-input" class="pin-input" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="••••" autocomplete="off">
-      <button class="btn btn-primary" style="width:100%;" onclick="App.Auth.unlock()">Unlock</button>
+      <button class="btn btn-primary" style="width:100%;" data-action="auth-unlock">Unlock</button>
     </div>
   </div>
 
   <div class="app">
-    <div class="nav-backdrop" id="nav-backdrop" onclick="App.closeMobileNav()"></div>
+    <div class="nav-backdrop" id="nav-backdrop" data-action="nav-close-mobile"></div>
 
     <!-- Vertical Nav -->
     <nav class="nav" id="nav">
@@ -79,13 +81,13 @@
     <!-- Top Bar -->
     <div class="topbar">
       <div class="topbar-left">
-        <button type="button" class="nav-toggle" id="topbar-toggle" title="Toggle navigation" aria-label="Toggle navigation" onclick="App.toggleNav()">
+        <button type="button" class="nav-toggle" id="topbar-toggle" title="Toggle navigation" aria-label="Toggle navigation" data-action="nav-toggle">
           <span data-lucide="menu"></span>
         </button>
         <span class="topbar-title" id="topbar-title">Dashboard</span>
       </div>
       <div class="topbar-actions">
-        <button class="btn-icon" id="btn-lock-app" title="Lock App" style="display:none;" onclick="App.Auth.logout()">
+        <button class="btn-icon" id="btn-lock-app" title="Lock App" style="display:none;" data-action="auth-logout">
           <span data-lucide="lock"></span>
         </button>
       </div>
@@ -102,10 +104,10 @@
           </div>
           <div class="toolbar dash-toolbar">
             <div class="dash-dropdown" id="dash-month-dropdown">
-              <select id="dash-month-filter" class="dash-native-select" aria-hidden="true" tabindex="-1" onchange="AppDashboard.onMonthChange(this.value)">
+              <select id="dash-month-filter" class="dash-native-select" aria-hidden="true" tabindex="-1" data-change-action="dash-month">
                 <option value="ALL">All Months</option>
               </select>
-              <button type="button" class="dash-dropdown-trigger" id="dash-month-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="AppDashboard.toggleDropdown('month', event)">
+              <button type="button" class="dash-dropdown-trigger" id="dash-month-trigger" aria-haspopup="listbox" aria-expanded="false" data-action="dash-toggle-month">
                 <span class="dash-dropdown-icon" data-lucide="calendar"></span>
                 <span class="dash-dropdown-label">Month</span>
                 <span class="dash-dropdown-val" id="dash-month-label">All Months</span>
@@ -115,10 +117,10 @@
             </div>
 
             <div class="dash-dropdown dash-dropdown-right" id="dash-tenant-dropdown">
-              <select id="dash-tenant-filter" class="dash-native-select" aria-hidden="true" tabindex="-1" onchange="AppDashboard.onTenantChange(this.value)">
+              <select id="dash-tenant-filter" class="dash-native-select" aria-hidden="true" tabindex="-1" data-change-action="dash-tenant">
                 <option value="ALL">All Tenants</option>
               </select>
-              <button type="button" class="dash-dropdown-trigger" id="dash-tenant-trigger" aria-haspopup="listbox" aria-expanded="false" onclick="AppDashboard.toggleDropdown('tenant', event)">
+              <button type="button" class="dash-dropdown-trigger" id="dash-tenant-trigger" aria-haspopup="listbox" aria-expanded="false" data-action="dash-toggle-tenant">
                 <span class="dash-dropdown-icon" data-lucide="users"></span>
                 <span class="dash-dropdown-label">Tenant</span>
                 <span class="dash-dropdown-val" id="dash-tenant-label">All Tenants</span>
@@ -126,7 +128,7 @@
               </button>
               <div class="dash-dropdown-menu" id="dash-tenant-menu" role="listbox" aria-label="Filter by tenant">
                 <div class="dash-dropdown-search-wrap" id="dash-tenant-search-wrap" style="display:none;">
-                  <input type="text" id="dash-tenant-search" class="dash-dropdown-search" placeholder="Search tenant..." autocomplete="off" oninput="AppDashboard.filterTenantMenu(this.value)" onclick="event.stopPropagation()">
+                  <input type="text" id="dash-tenant-search" class="dash-dropdown-search" placeholder="Search tenant..." autocomplete="off" data-input-action="dash-tenant-search" data-action="dash-stop-prop">
                 </div>
                 <div class="dash-dropdown-list" id="dash-tenant-list"></div>
               </div>
@@ -198,8 +200,8 @@
             <p class="dashboard-subtitle">Manage properties, tenant rent overrides, deposits, and ledgers</p>
           </div>
           <div class="toolbar">
-            <button class="btn btn-outline" onclick="AppTenants.openPropertyModal()">+ Add Property</button>
-            <button class="btn btn-primary" onclick="AppTenants.openTenantModal()">+ Add Tenant</button>
+            <button class="btn btn-outline" data-action="ten-open-prop">+ Add Property</button>
+            <button class="btn btn-primary" data-action="ten-open-tenant">+ Add Tenant</button>
           </div>
         </div>
 
@@ -208,7 +210,7 @@
             <span>Properties</span>
             <span class="section-count" id="properties-count"></span>
           </span>
-          <button type="button" class="btn btn-sm btn-outline section-collapse-btn" id="properties-collapse-btn" aria-expanded="true" aria-controls="properties-table-wrap" onclick="AppTenants.togglePropertiesCollapse()">
+          <button type="button" class="btn btn-sm btn-outline section-collapse-btn" id="properties-collapse-btn" aria-expanded="true" aria-controls="properties-table-wrap" data-action="ten-toggle-props">
             <span class="collapse-caret" data-lucide="chevron-up"></span>
             <span id="properties-collapse-label">Collapse</span>
           </button>
@@ -227,12 +229,16 @@
         <div class="section-title">
           <span>Tenants</span>
           <div class="toolbar">
-            <input type="text" id="tenant-search" class="form-input" placeholder="Search tenant..." style="width:180px;" oninput="AppTenants.renderTenants()">
-            <select id="tenant-prop-filter" class="form-input" style="width:170px;" onchange="AppTenants.renderTenants()">
+            <div class="bills-search-wrap">
+              <span class="bills-search-icon" data-lucide="search"></span>
+              <input type="text" id="tenant-search" class="form-input bills-search-input" placeholder="Search tenant..." autocomplete="off" data-input-action="ten-search">
+              <button type="button" class="search-clear-btn" data-clear-search="tenant-search" aria-label="Clear tenant search"><span data-lucide="x"></span></button>
+            </div>
+            <select id="tenant-prop-filter" class="form-input bills-status-select" data-change-action="ten-prop-filter">
               <option value="">All Properties</option>
             </select>
             <label class="checkbox-label">
-              <input type="checkbox" id="tenant-show-inactive" onchange="AppTenants.loadTenants()"> Show Inactive
+              <input type="checkbox" id="tenant-show-inactive" data-change-action="ten-show-inactive"> Show Inactive
             </label>
           </div>
         </div>
@@ -257,10 +263,10 @@
           </div>
           <div class="toolbar batch-toolbar">
             <div class="batch-bar-group">
-              <input type="month" id="batch-month" class="form-input batch-month-input" onchange="AppBills.onBatchMonthChange()" title="Billing month for batch generation">
-              <button type="button" class="btn btn-success" id="btn-batch-bills" onclick="AppBills.loadPreview()">Batch Bills</button>
+              <input type="month" id="batch-month" class="form-input batch-month-input" data-change-action="bills-batch-month" title="Billing month for batch generation">
+              <button type="button" class="btn btn-success" id="btn-batch-bills" data-action="bills-load-preview">Batch Bills</button>
             </div>
-            <button type="button" class="btn btn-primary" onclick="AppBills.openNewBillModal()">+ New Bill</button>
+            <button type="button" class="btn btn-primary" data-action="bills-open-new">+ New Bill</button>
           </div>
         </div>
 
@@ -272,10 +278,10 @@
             </div>
             <div class="toolbar">
               <label class="checkbox-label batch-select-all">
-                <input type="checkbox" id="preview-select-all" checked onchange="AppBills.toggleAllPreview(this.checked)"> Select All
+                <input type="checkbox" id="preview-select-all" checked data-change-action="bills-select-all"> Select All
               </label>
-              <button type="button" class="btn btn-sm btn-success" id="btn-batch-generate-selected" onclick="AppBills.createBatchSelected()">Generate Selected</button>
-              <button type="button" class="btn btn-sm btn-outline" onclick="AppBills.closePreview()">Close</button>
+              <button type="button" class="btn btn-sm btn-success" id="btn-batch-generate-selected" data-action="bills-batch-generate">Generate Selected</button>
+              <button type="button" class="btn btn-sm btn-outline" data-action="bills-close-preview">Close</button>
             </div>
           </div>
           <div id="preview-ready-list" class="batch-ready-list"></div>
@@ -288,15 +294,16 @@
         <div class="bills-filter-bar">
           <div class="bills-search-wrap">
             <span class="bills-search-icon" data-lucide="search"></span>
-            <input type="text" id="bill-search" class="form-input bills-search-input" placeholder="Search bill # or tenant..." autocomplete="off" oninput="AppBills.renderBills()">
+            <input type="text" id="bill-search" class="form-input bills-search-input" placeholder="Search bill # or tenant..." autocomplete="off" data-input-action="bills-search">
+            <button type="button" class="search-clear-btn" data-clear-search="bill-search" aria-label="Clear bill search"><span data-lucide="x"></span></button>
           </div>
 
           <div class="bills-month-group" id="bill-month-group">
-            <button type="button" id="btn-bill-all-months" class="bills-all-months-btn active" onclick="AppBills.clearMonthFilter()">All Months</button>
-            <input type="month" id="bill-month-filter" class="bills-month-input is-empty" autocomplete="off" onchange="AppBills.loadBills()" title="Filter by billing month" aria-label="Filter by billing month">
+            <button type="button" id="btn-bill-all-months" class="bills-all-months-btn active" data-action="bills-clear-month">All Months</button>
+            <input type="month" id="bill-month-filter" class="bills-month-input is-empty" autocomplete="off" data-change-action="bills-month-filter" title="Filter by billing month" aria-label="Filter by billing month">
           </div>
 
-          <select id="bill-status-filter" class="form-input bills-status-select" autocomplete="off" onchange="AppBills.renderBills()" aria-label="Filter by status">
+          <select id="bill-status-filter" class="form-input bills-status-select" autocomplete="off" data-change-action="bills-status-filter" aria-label="Filter by status">
             <option value="">All Statuses</option>
             <option value="UNPAID">Unpaid Only</option>
             <option value="OVERDUE">Overdue</option>
@@ -330,14 +337,14 @@
             <p class="dashboard-subtitle">Track property expenses — all amounts in ₹</p>
           </div>
           <div class="toolbar">
-            <select id="exp-prop-filter" class="form-input" style="width:170px;" onchange="AppExpenses.renderExpenses()">
+            <select id="exp-prop-filter" class="form-input" style="width:170px;" data-change-action="exp-filter">
               <option value="">All Properties</option>
             </select>
-            <select id="exp-cat-filter" class="form-input" style="width:150px;" onchange="AppExpenses.renderExpenses()">
+            <select id="exp-cat-filter" class="form-input" style="width:150px;" data-change-action="exp-filter">
               <option value="">All Categories</option>
               <option>Maintenance</option><option>Utilities</option><option>Taxes</option><option>Insurance</option><option>Other</option>
             </select>
-            <button class="btn btn-primary" onclick="AppExpenses.openExpenseModal()">+ Add Expense</button>
+            <button class="btn btn-primary" data-action="exp-open">+ Add Expense</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -360,7 +367,7 @@
             <p class="dashboard-subtitle">Credit notes issued to tenants (deposit refunds, adjustments)</p>
           </div>
           <div class="toolbar">
-            <button class="btn btn-primary" onclick="AppCreditNotes.openModal()">+ New Credit Note</button>
+            <button class="btn btn-primary" data-action="cn-open">+ New Credit Note</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -383,8 +390,8 @@
             <p class="dashboard-subtitle">Monthly collection, aging with arrears, category totals, and JSON backup</p>
           </div>
           <div class="toolbar">
-            <button class="btn btn-primary" onclick="AppReports.exportBackup()">Export Backup (JSON)</button>
-            <button class="btn btn-outline" onclick="document.getElementById('modal-restore').classList.add('open')">Restore Backup</button>
+            <button class="btn btn-primary" data-action="rep-export">Export Backup (JSON)</button>
+            <button class="btn btn-outline" data-open-modal="modal-restore">Restore Backup</button>
           </div>
         </div>
 
@@ -500,7 +507,7 @@
                 <input type="number" id="set-water-rate" class="form-input" step="0.01" min="0" value="0">
               </div>
             </div>
-            <button class="btn btn-primary" onclick="AppSettings.saveBilling()">Save Billing Settings</button>
+            <button class="btn btn-primary" data-action="set-save-billing">Save Billing Settings</button>
           </div>
 
           <div class="card">
@@ -528,8 +535,8 @@
               </select>
             </div>
             <div class="toolbar">
-              <button class="btn btn-primary" onclick="AppSettings.savePrinter()">Save Printer Settings</button>
-              <button class="btn btn-outline" onclick="AppSettings.testPrinter()">Send Test Receipt</button>
+              <button class="btn btn-primary" data-action="set-save-printer">Save Printer Settings</button>
+              <button class="btn btn-outline" data-action="set-test-printer">Send Test Receipt</button>
             </div>
           </div>
 
@@ -550,8 +557,8 @@
               </div>
             </div>
             <div class="toolbar">
-              <button class="btn btn-primary" onclick="AppSettings.setPIN()">Set / Update PIN</button>
-              <button class="btn btn-danger" id="btn-disable-pin" style="display:none;" onclick="AppSettings.disablePIN()">Disable PIN</button>
+              <button class="btn btn-primary" data-action="set-set-pin">Set / Update PIN</button>
+              <button class="btn btn-danger" id="btn-disable-pin" style="display:none;" data-action="set-disable-pin">Disable PIN</button>
             </div>
           </div>
 
@@ -560,20 +567,28 @@
               <span>Database File Location</span>
               <span class="status-badge" id="set-db-size">-</span>
             </div>
-            <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.85rem;">Choose where RentBill stores its SQLite database file (for example inside a synced folder or external drive). Changes take effect immediately.</p>
+            <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.85rem;">Choose where RentBill stores its SQLite database file (for example a local folder or backup directory). Changes take effect immediately.</p>
             <div class="form-group">
-              <label class="form-label" for="set-db-path">Database File Path (.db)</label>
+              <label class="form-label" for="set-db-path">Database File Path (.db or folder/)</label>
               <input type="text" id="set-db-path" class="form-input" placeholder="~/.local/share/rentbill/rentbill.db">
               <div id="set-db-note" style="font-size:0.78rem;color:var(--text-muted);margin-top:0.35rem;"></div>
             </div>
             <div class="form-group">
-              <label class="checkbox-label">
-                <input type="checkbox" id="set-db-copy" checked> Copy current database to the new file (when creating a new file)
-              </label>
+              <div class="db-mode-group" id="set-db-mode-group">
+                <label class="db-mode-option">
+                  <input type="radio" name="set-db-mode" id="set-db-mode-copy" value="copy" checked>
+                  <span>Copy current data to new file</span>
+                </label>
+                <label class="db-mode-option">
+                  <input type="radio" name="set-db-mode" id="set-db-mode-open" value="open">
+                  <span>Open existing / create empty file</span>
+                </label>
+              </div>
+              <div class="db-sync-hint">If storing in a cloud-synced folder or external drive, close RentBill before syncing or unplugging.</div>
             </div>
             <div class="toolbar">
-              <button class="btn btn-primary" id="btn-db-save" onclick="AppSettings.saveDBPath()">Apply Location</button>
-              <button class="btn btn-outline" id="btn-db-reset" onclick="AppSettings.resetDBPath()">Reset Default</button>
+              <button class="btn btn-primary" id="btn-db-save" data-action="set-save-db">Apply Location</button>
+              <button class="btn btn-outline" id="btn-db-reset" data-action="set-reset-db">Reset Default</button>
             </div>
           </div>
 
@@ -581,8 +596,8 @@
             <div class="card-title">LAN &amp; Backup Info</div>
             <div id="set-lan-info" style="font-size:0.88rem;color:var(--text-muted);margin-bottom:1rem;"></div>
             <div class="toolbar">
-              <button class="btn btn-outline" onclick="AppReports.exportBackup()">Download JSON Backup</button>
-              <button class="btn btn-outline" onclick="document.getElementById('modal-restore').classList.add('open')">Restore Backup</button>
+              <button class="btn btn-outline" data-action="rep-export">Download JSON Backup</button>
+              <button class="btn btn-outline" data-open-modal="modal-restore">Restore Backup</button>
             </div>
           </div>
         </div>
@@ -598,7 +613,7 @@
     <div class="modal modal-sm">
       <div class="modal-header">
         <div class="modal-title" id="prop-modal-title">Add Property</div>
-        <button class="modal-close" onclick="App.closeModal('modal-property')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-property"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="prop-edit-id">
@@ -616,8 +631,8 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-outline" onclick="App.closeModal('modal-property')">Cancel</button>
-        <button class="btn btn-primary" onclick="AppTenants.saveProperty()">Save Property</button>
+        <button class="btn btn-outline" data-close-modal="modal-property">Cancel</button>
+        <button class="btn btn-primary" data-action="ten-save-prop">Save Property</button>
       </div>
     </div>
   </div>
@@ -627,7 +642,7 @@
     <div class="modal">
       <div class="modal-header">
         <div class="modal-title" id="tenant-modal-title">Add Tenant</div>
-        <button class="modal-close" onclick="App.closeModal('modal-tenant')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-tenant"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="ten-edit-id">
@@ -688,7 +703,7 @@
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="ten-water-mode">Water Billing Mode</label>
-            <select id="ten-water-mode" class="form-input" onchange="AppTenants.toggleTenantWaterFields()">
+            <select id="ten-water-mode" class="form-input" data-change-action="ten-water-mode">
               <option value="fixed">Fixed Monthly</option>
               <option value="unit">Unit-based (Meter)</option>
             </select>
@@ -720,7 +735,7 @@
 
           <div class="form-group" style="margin-bottom:0;">
             <label class="form-label" for="ten-pay-upi">UPI ID</label>
-            <input type="text" id="ten-pay-upi" class="form-input" placeholder="e.g. sharma@okhdfcbank" autocomplete="off" oninput="AppTenants.updatePaymentPreview()">
+            <input type="text" id="ten-pay-upi" class="form-input" placeholder="e.g. sharma@okhdfcbank" autocomplete="off" data-input-action="ten-pay-preview">
             <div class="pay-field-hint" id="ten-pay-upi-hint">Leave blank to fall back to your default UPI from Settings.</div>
           </div>
 
@@ -729,19 +744,19 @@
           <div class="pay-grid-2">
             <div class="form-group">
               <label class="form-label" for="ten-pay-holder">Account Holder Name</label>
-              <input type="text" id="ten-pay-holder" class="form-input" placeholder="e.g. Rajesh Sharma" autocomplete="off" oninput="AppTenants.updatePaymentPreview()">
+              <input type="text" id="ten-pay-holder" class="form-input" placeholder="e.g. Rajesh Sharma" autocomplete="off" data-input-action="ten-pay-preview">
             </div>
             <div class="form-group">
               <label class="form-label" for="ten-pay-bank">Bank Name</label>
-              <input type="text" id="ten-pay-bank" class="form-input" placeholder="e.g. SBI, HDFC, ICICI" autocomplete="off" oninput="AppTenants.updatePaymentPreview()">
+              <input type="text" id="ten-pay-bank" class="form-input" placeholder="e.g. SBI, HDFC, ICICI" autocomplete="off" data-input-action="ten-pay-preview">
             </div>
             <div class="form-group">
               <label class="form-label" for="ten-pay-acc">Account Number</label>
-              <input type="text" id="ten-pay-acc" class="form-input" inputmode="numeric" placeholder="Enter account number" autocomplete="off" oninput="AppTenants.updatePaymentPreview()">
+              <input type="text" id="ten-pay-acc" class="form-input" inputmode="numeric" placeholder="Enter account number" autocomplete="off" data-input-action="ten-pay-preview">
             </div>
             <div class="form-group">
               <label class="form-label" for="ten-pay-ifsc">IFSC Code</label>
-              <input type="text" id="ten-pay-ifsc" class="form-input pay-ifsc-input" maxlength="11" placeholder="SBIN0001234" autocomplete="off" oninput="AppTenants.onIfscInput()">
+              <input type="text" id="ten-pay-ifsc" class="form-input pay-ifsc-input" maxlength="11" placeholder="SBIN0001234" autocomplete="off" data-input-action="ten-pay-ifsc">
               <div class="pay-field-hint" id="ten-pay-ifsc-hint" style="display:none;"></div>
             </div>
           </div>
@@ -753,8 +768,8 @@
         </label>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-outline" onclick="App.closeModal('modal-tenant')">Cancel</button>
-        <button class="btn btn-primary" onclick="AppTenants.saveTenant()">Save Tenant</button>
+        <button class="btn btn-outline" data-close-modal="modal-tenant">Cancel</button>
+        <button class="btn btn-primary" data-action="ten-save-tenant">Save Tenant</button>
       </div>
     </div>
   </div>
@@ -764,7 +779,7 @@
     <div class="modal modal-lg">
       <div class="modal-header">
         <div class="modal-title" id="vac-modal-title">Vacate Settlement Bill</div>
-        <button class="modal-close" onclick="App.closeModal('modal-vacate-tenant')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-vacate-tenant"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="vac-tenant-id">
@@ -778,26 +793,26 @@
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="vac-date">Vacate Date *</label>
-            <input type="date" id="vac-date" class="form-input" onchange="AppTenants.onVacateDateChange()">
+            <input type="date" id="vac-date" class="form-input" data-change-action="vac-date">
           </div>
           <div class="form-group">
             <label class="form-label" for="vac-month">Billing Month *</label>
-            <input type="month" id="vac-month" class="form-input" onchange="AppTenants.onVacateMonthChange()">
+            <input type="month" id="vac-month" class="form-input" data-change-action="vac-month">
             <div style="font-size:0.73rem;color:var(--text-muted);margin-top:0.2rem;">Auto-set from vacate date</div>
           </div>
           <div class="form-group">
             <label class="form-label" for="vac-maint">Maintenance (₹)</label>
-            <input type="number" id="vac-maint" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.onVacateFieldEdit('maint')">
+            <input type="number" id="vac-maint" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-maint">
           </div>
         </div>
         <div class="form-group" style="margin-bottom:0.5rem;">
           <label class="form-label" for="vac-rent">Final Rent (₹)</label>
           <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
-            <input type="number" id="vac-rent" class="form-input" step="0.01" min="0" style="max-width:200px;" oninput="AppTenants.onVacateRentInput()">
+            <input type="number" id="vac-rent" class="form-input" step="0.01" min="0" style="max-width:200px;" data-input-action="vac-rent">
             <div class="vac-rent-chips" style="margin-top:0;">
-              <button type="button" class="vac-chip" id="vac-chip-prorated" onclick="AppTenants.setVacateRentMode('prorated')">Pro-rated</button>
-              <button type="button" class="vac-chip" id="vac-chip-full" onclick="AppTenants.setVacateRentMode('full')">Full Month</button>
-              <button type="button" class="vac-chip" id="vac-chip-zero" onclick="AppTenants.setVacateRentMode('zero')">₹0 (Already billed)</button>
+              <button type="button" class="vac-chip" id="vac-chip-prorated" data-action="vac-rent-prorated">Pro-rated</button>
+              <button type="button" class="vac-chip" id="vac-chip-full" data-action="vac-rent-full">Full Month</button>
+              <button type="button" class="vac-chip" id="vac-chip-zero" data-action="vac-rent-zero">₹0 (Already billed)</button>
             </div>
           </div>
           <div id="vac-rent-hint" style="font-size:0.75rem;color:var(--text-muted);margin-top:0.25rem;"></div>
@@ -816,19 +831,19 @@
             <div class="vac-utility-fields">
               <div class="form-group">
                 <label class="form-label" for="vac-eb-curr">Final Reading</label>
-                <input type="number" id="vac-eb-curr" class="form-input" step="0.01" min="0" placeholder="Enter meter reading" oninput="AppTenants.recalcVacateEB()">
+                <input type="number" id="vac-eb-curr" class="form-input" step="0.01" min="0" placeholder="Enter meter reading" data-input-action="vac-eb">
               </div>
               <div class="form-group">
                 <label class="form-label" for="vac-eb-amount">EB Amount (₹)</label>
-                <input type="number" id="vac-eb-amount" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateSummary()">
+                <input type="number" id="vac-eb-amount" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-summary">
               </div>
               <div class="form-group">
                 <label class="form-label" for="vac-eb-prev">Prev Reading</label>
-                <input type="number" id="vac-eb-prev" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateEB()">
+                <input type="number" id="vac-eb-prev" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-eb">
               </div>
               <div class="form-group">
                 <label class="form-label" for="vac-eb-rate">Rate (₹/unit)</label>
-                <input type="number" id="vac-eb-rate" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateEB()">
+                <input type="number" id="vac-eb-rate" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-eb">
               </div>
             </div>
           </div>
@@ -836,7 +851,7 @@
           <div class="vac-utility-card">
             <div class="vac-utility-head">
               <span>Water Charge</span>
-              <select id="vac-water-mode" class="batch-water-select" onchange="AppTenants.toggleVacateWaterMode()" aria-label="Water billing mode">
+              <select id="vac-water-mode" class="batch-water-select" data-change-action="vac-water-mode" aria-label="Water billing mode">
                 <option value="fixed">Fixed</option>
                 <option value="unit">Unit-based</option>
               </select>
@@ -844,19 +859,19 @@
             <div class="vac-utility-fields">
               <div class="form-group vac-water-unit-col" style="display:none;">
                 <label class="form-label" for="vac-water-curr">Final Reading</label>
-                <input type="number" id="vac-water-curr" class="form-input" step="0.01" min="0" placeholder="Enter reading" oninput="AppTenants.recalcVacateWater()">
+                <input type="number" id="vac-water-curr" class="form-input" step="0.01" min="0" placeholder="Enter reading" data-input-action="vac-water">
               </div>
               <div class="form-group" id="vac-water-amt-col">
                 <label class="form-label" for="vac-water-amount">Water Amount (₹)</label>
-                <input type="number" id="vac-water-amount" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.onVacateFieldEdit('water_amount')">
+                <input type="number" id="vac-water-amount" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-water-amt">
               </div>
               <div class="form-group vac-water-unit-col" style="display:none;">
                 <label class="form-label" for="vac-water-prev">Prev Reading</label>
-                <input type="number" id="vac-water-prev" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateWater()">
+                <input type="number" id="vac-water-prev" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-water">
               </div>
               <div class="form-group vac-water-unit-col" style="display:none;">
                 <label class="form-label" for="vac-water-rate">Rate (₹/unit)</label>
-                <input type="number" id="vac-water-rate" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateWater()">
+                <input type="number" id="vac-water-rate" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-water">
               </div>
             </div>
             <div id="vac-water-units-info" style="font-size:0.75rem;color:var(--text-muted);margin-top:0.45rem;">Fixed monthly water charge</div>
@@ -876,11 +891,11 @@
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="vac-extra">Deductions / Damages (₹)</label>
-            <input type="number" id="vac-extra" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateSummary()">
+            <input type="number" id="vac-extra" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-summary">
           </div>
           <div class="form-group" style="flex:2;">
             <label class="form-label" for="vac-extra-note">Deduction Reason</label>
-            <input type="text" id="vac-extra-note" class="form-input" placeholder="e.g. Painting, deep cleaning, broken fixture" oninput="AppTenants.recalcVacateSummary()">
+            <input type="text" id="vac-extra-note" class="form-input" placeholder="e.g. Painting, deep cleaning, broken fixture" data-input-action="vac-summary">
             <div id="vac-extra-hint" class="vac-hint-warn" style="display:none;">Optional: add a reason so it appears clearly on the tenant's receipt (defaults to "Move-out deduction").</div>
           </div>
         </div>
@@ -888,7 +903,7 @@
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="vac-disc">Discount / Waiver (₹)</label>
-            <input type="number" id="vac-disc" class="form-input" step="0.01" min="0" value="0" oninput="AppTenants.recalcVacateSummary()">
+            <input type="number" id="vac-disc" class="form-input" step="0.01" min="0" value="0" data-input-action="vac-summary">
           </div>
           <div class="form-group" style="flex:2;">
             <label class="form-label" for="vac-notes">Handover Notes</label>
@@ -899,7 +914,7 @@
         <div class="form-row" style="align-items:center;margin-bottom:0.4rem;">
           <div class="form-group" id="vac-deposit-opt-wrap" style="margin-bottom:0.3rem;">
             <label class="checkbox-label">
-              <input type="checkbox" id="vac-apply-deposit" checked onchange="AppTenants.recalcVacateSummary()"> Offset security deposit against final dues
+              <input type="checkbox" id="vac-apply-deposit" checked data-change-action="vac-apply-deposit"> Offset security deposit against final dues
             </label>
           </div>
           <div class="form-group" id="vac-no-deposit-note" style="display:none;margin-bottom:0.3rem;font-size:0.82rem;color:var(--text-muted);">
@@ -927,8 +942,8 @@
       <div class="modal-footer vac-sticky-footer">
         <div class="vac-footer-pill is-settled" id="vac-footer-pill">Final Balance: ₹0.00</div>
         <div class="vac-footer-actions">
-          <button type="button" class="btn btn-outline" onclick="App.closeModal('modal-vacate-tenant')">Cancel</button>
-          <button type="button" class="btn btn-primary" id="btn-submit-vacate" onclick="AppTenants.submitVacate()">Generate Vacate Bill</button>
+          <button type="button" class="btn btn-outline" data-close-modal="modal-vacate-tenant">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btn-submit-vacate" data-action="vac-submit">Generate Vacate Bill</button>
         </div>
       </div>
     </div>
@@ -939,13 +954,13 @@
     <div class="modal modal-lg">
       <div class="modal-header">
         <div class="modal-title">Create Manual Bill</div>
-        <button class="modal-close" onclick="App.closeModal('modal-new-bill')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-new-bill"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="nb-tenant">Tenant *</label>
-            <select id="nb-tenant" class="form-input" onchange="AppBills.onNewBillTenantChange()"></select>
+            <select id="nb-tenant" class="form-input" data-change-action="bills-nb-tenant"></select>
           </div>
           <div class="form-group">
             <label class="form-label" for="nb-month">Billing Month *</label>
@@ -953,11 +968,11 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="nb-rent">Rent (₹)</label>
-            <input type="number" id="nb-rent" class="form-input" step="0.01" min="0" oninput="AppBills.recalcNewBillTotals()">
+            <input type="number" id="nb-rent" class="form-input" step="0.01" min="0" data-input-action="bills-nb-totals">
           </div>
           <div class="form-group">
             <label class="form-label" for="nb-maint">Maintenance (₹)</label>
-            <input type="number" id="nb-maint" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
+            <input type="number" id="nb-maint" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-totals">
           </div>
         </div>
 
@@ -966,19 +981,19 @@
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="nb-eb-prev">Prev Reading</label>
-              <input type="number" id="nb-eb-prev" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillEB()">
+              <input type="number" id="nb-eb-prev" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-eb">
             </div>
             <div class="form-group">
               <label class="form-label" for="nb-eb-curr">Curr Reading</label>
-              <input type="number" id="nb-eb-curr" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillEB()">
+              <input type="number" id="nb-eb-curr" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-eb">
             </div>
             <div class="form-group">
               <label class="form-label" for="nb-eb-rate">Rate (₹/unit)</label>
-              <input type="number" id="nb-eb-rate" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillEB()">
+              <input type="number" id="nb-eb-rate" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-eb">
             </div>
             <div class="form-group">
               <label class="form-label" for="nb-eb-amount">EB Amount (₹)</label>
-              <input type="number" id="nb-eb-amount" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
+              <input type="number" id="nb-eb-amount" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-totals">
             </div>
           </div>
           <div id="nb-eb-units-info" style="font-size:0.8rem;color:var(--text-muted);">Units: 0</div>
@@ -989,26 +1004,26 @@
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="nb-water-mode">Mode</label>
-              <select id="nb-water-mode" class="form-input" onchange="AppBills.toggleNewBillWaterMode()">
+              <select id="nb-water-mode" class="form-input" data-change-action="bills-nb-water-mode">
                 <option value="fixed">Fixed</option>
                 <option value="unit">Unit-based</option>
               </select>
             </div>
             <div class="form-group nb-water-unit-col" style="display:none;">
               <label class="form-label" for="nb-water-prev">Prev Reading</label>
-              <input type="number" id="nb-water-prev" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillWater()">
+              <input type="number" id="nb-water-prev" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-water">
             </div>
             <div class="form-group nb-water-unit-col" style="display:none;">
               <label class="form-label" for="nb-water-curr">Curr Reading</label>
-              <input type="number" id="nb-water-curr" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillWater()">
+              <input type="number" id="nb-water-curr" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-water">
             </div>
             <div class="form-group nb-water-unit-col" style="display:none;">
               <label class="form-label" for="nb-water-rate">Rate (₹/unit)</label>
-              <input type="number" id="nb-water-rate" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillWater()">
+              <input type="number" id="nb-water-rate" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-water">
             </div>
             <div class="form-group">
               <label class="form-label" for="nb-water-amount">Water Amount (₹)</label>
-              <input type="number" id="nb-water-amount" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
+              <input type="number" id="nb-water-amount" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-totals">
             </div>
           </div>
           <div id="nb-water-units-info" style="font-size:0.8rem;color:var(--text-muted);">Fixed monthly water charge</div>
@@ -1017,15 +1032,15 @@
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="nb-prev">Previous Balance / Arrears (₹)</label>
-            <input type="number" id="nb-prev" class="form-input" step="0.01" value="0" oninput="AppBills.recalcNewBillTotals()">
+            <input type="number" id="nb-prev" class="form-input" step="0.01" value="0" data-input-action="bills-nb-totals">
           </div>
           <div class="form-group">
             <label class="form-label" for="nb-extra">Extra / Late Fee (₹)</label>
-            <input type="number" id="nb-extra" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
+            <input type="number" id="nb-extra" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-totals">
           </div>
           <div class="form-group">
             <label class="form-label" for="nb-disc">Discount (₹)</label>
-            <input type="number" id="nb-disc" class="form-input" step="0.01" min="0" value="0" oninput="AppBills.recalcNewBillTotals()">
+            <input type="number" id="nb-disc" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-totals">
           </div>
           <div class="form-group">
             <label class="form-label" for="nb-due">Due Date</label>
@@ -1047,8 +1062,8 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-outline" onclick="App.closeModal('modal-new-bill')">Cancel</button>
-        <button class="btn btn-primary" onclick="AppBills.createSingleBill()">Create Bill</button>
+        <button class="btn btn-outline" data-close-modal="modal-new-bill">Cancel</button>
+        <button class="btn btn-primary" data-action="bills-create-single">Create Bill</button>
       </div>
     </div>
   </div>
@@ -1058,10 +1073,10 @@
     <div class="modal modal-lg">
       <div class="modal-header">
         <div class="modal-title" id="bd-title">Bill Detail</div>
-        <button class="modal-close" onclick="App.closeModal('modal-bill-detail')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-bill-detail"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body" id="bd-body"></div>
-      <div class="modal-footer" id="bd-footer"></div>
+      <div class="modal-footer bd-sticky-footer" id="bd-footer"></div>
     </div>
   </div>
 
@@ -1070,7 +1085,7 @@
     <div class="modal modal-sm">
       <div class="modal-header">
         <div class="modal-title" id="share-modal-title">Share Bill</div>
-        <button class="modal-close" onclick="App.closeModal('modal-share-bill')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-share-bill"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <div id="share-recipient-info" style="font-size:0.84rem;color:var(--text-muted);margin-bottom:0.65rem;"></div>
@@ -1084,10 +1099,10 @@
         </div>
       </div>
       <div class="modal-footer" style="flex-wrap:wrap;gap:0.45rem;">
-        <button class="btn btn-sm btn-outline" onclick="AppBills.sendShareChannel('copy')">Copy Text</button>
-        <button class="btn btn-sm btn-outline" onclick="AppBills.sendShareChannel('email')">Email</button>
-        <button class="btn btn-sm btn-outline" onclick="AppBills.sendShareChannel('sms')">SMS</button>
-        <button class="btn btn-sm btn-success" onclick="AppBills.sendShareChannel('whatsapp')">WhatsApp</button>
+        <button class="btn btn-sm btn-outline" data-action="bills-share-copy">Copy Text</button>
+        <button class="btn btn-sm btn-outline" data-action="bills-share-email">Email</button>
+        <button class="btn btn-sm btn-outline" data-action="bills-share-sms">SMS</button>
+        <button class="btn btn-sm btn-success" data-action="bills-share-whatsapp">WhatsApp</button>
       </div>
     </div>
   </div>
@@ -1097,18 +1112,18 @@
     <div class="modal">
       <div class="modal-header">
         <div class="modal-title" id="coll-modal-title">Record Collection</div>
-        <button class="modal-close" onclick="App.closeModal('modal-collection')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-collection"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="coll-edit-id">
         <div class="form-group" id="coll-bill-group">
           <label class="form-label" for="coll-bill-select">Select Bill</label>
-          <select id="coll-bill-select" class="form-input" onchange="AppCollections.onBillSelect()"></select>
+          <select id="coll-bill-select" class="form-input" data-change-action="coll-bill-select"></select>
         </div>
         <div class="form-row" id="coll-extra-wrap">
           <div class="form-group">
             <label class="form-label" for="coll-extra">Extra / Late Fee (₹) <span style="font-weight:400;color:var(--text-muted);">(optional)</span></label>
-            <input type="number" id="coll-extra" class="form-input" step="0.01" min="0" value="0" oninput="AppCollections.onExtraChange()">
+            <input type="number" id="coll-extra" class="form-input" step="0.01" min="0" value="0" data-input-action="coll-extra">
           </div>
           <div class="form-group">
             <label class="form-label" for="coll-extra-note">Extra Fee Reason</label>
@@ -1144,8 +1159,8 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-outline" onclick="App.closeModal('modal-collection')">Cancel</button>
-        <button class="btn btn-primary" onclick="AppCollections.savePayment()">Save Payment</button>
+        <button class="btn btn-outline" data-close-modal="modal-collection">Cancel</button>
+        <button class="btn btn-primary" data-action="coll-save">Save Payment</button>
       </div>
     </div>
   </div>
@@ -1155,7 +1170,7 @@
     <div class="modal">
       <div class="modal-header">
         <div class="modal-title" id="exp-modal-title">Add Expense</div>
-        <button class="modal-close" onclick="App.closeModal('modal-expense')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-expense"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="exp-edit-id">
@@ -1207,8 +1222,8 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-outline" onclick="App.closeModal('modal-expense')">Cancel</button>
-        <button class="btn btn-primary" onclick="AppExpenses.saveExpense()">Save Expense</button>
+        <button class="btn btn-outline" data-close-modal="modal-expense">Cancel</button>
+        <button class="btn btn-primary" data-action="exp-save">Save Expense</button>
       </div>
     </div>
   </div>
@@ -1218,7 +1233,7 @@
     <div class="modal">
       <div class="modal-header">
         <div class="modal-title" id="cn-modal-title">New Credit Note</div>
-        <button class="modal-close" onclick="App.closeModal('modal-credit-note')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-credit-note"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="cn-edit-id">
@@ -1252,8 +1267,8 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-outline" onclick="App.closeModal('modal-credit-note')">Cancel</button>
-        <button class="btn btn-primary" onclick="AppCreditNotes.saveNote()">Save Credit Note</button>
+        <button class="btn btn-outline" data-close-modal="modal-credit-note">Cancel</button>
+        <button class="btn btn-primary" data-action="cn-save">Save Credit Note</button>
       </div>
     </div>
   </div>
@@ -1263,15 +1278,32 @@
     <div class="modal modal-sm">
       <div class="modal-header">
         <div class="modal-title">Restore Backup</div>
-        <button class="modal-close" onclick="App.closeModal('modal-restore')"><span data-lucide="x"></span></button>
+        <button class="modal-close" data-close-modal="modal-restore"><span data-lucide="x"></span></button>
       </div>
       <div class="modal-body">
         <p style="color:var(--text-muted);font-size:0.9rem;margin-bottom:1rem;">This will replace all existing data with the selected backup file.</p>
         <input type="file" id="restore-file" accept=".json" class="form-input">
       </div>
       <div class="modal-footer">
-        <button class="btn btn-outline" onclick="App.closeModal('modal-restore')">Cancel</button>
-        <button class="btn btn-danger" onclick="AppReports.doRestore()">Restore</button>
+        <button class="btn btn-outline" data-close-modal="modal-restore">Cancel</button>
+        <button class="btn btn-danger" data-action="rep-restore">Restore</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div class="modal-overlay" id="modal-confirm">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div class="modal-title" id="confirm-modal-title">Confirm Action</div>
+        <button type="button" class="modal-close" id="confirm-modal-close"><span data-lucide="x"></span></button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-modal-msg" style="color:var(--text-muted);font-size:0.92rem;line-height:1.5;"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="confirm-modal-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirm-modal-ok">Confirm</button>
       </div>
     </div>
   </div>

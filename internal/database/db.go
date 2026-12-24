@@ -49,6 +49,10 @@ func InitDB(dataSourceName string) (*DB, error) {
 		return nil, fmt.Errorf("failed to create tables: %w", err)
 	}
 
+	if dsn != ":memory:" && !strings.Contains(dsn, "mode=memory") && !strings.HasPrefix(dsn, "file:") {
+		_ = os.Chmod(dsn, 0o600)
+	}
+
 	log.Printf("database initialized: %s", dsn)
 	return db, nil
 }
@@ -650,10 +654,10 @@ func ReadSavedDBPath() string {
 // SaveDBPath persists a custom DB path to the config file.
 func SaveDBPath(dbPath string) error {
 	cfgFile := ResolveConfigDBPathFile()
-	if err := os.MkdirAll(filepath.Dir(cfgFile), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(cfgFile), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(cfgFile, []byte(strings.TrimSpace(dbPath)+"\n"), 0o644)
+	return os.WriteFile(cfgFile, []byte(strings.TrimSpace(dbPath)+"\n"), 0o600)
 }
 
 // ClearSavedDBPath removes the saved custom DB path override.
@@ -667,12 +671,13 @@ func ClearSavedDBPath() error {
 
 // CopyDatabaseTo checkpoints WAL and writes a clean atomic copy of db to destPath.
 func CopyDatabaseTo(db *DB, destPath string) error {
-	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o700); err != nil {
 		return fmt.Errorf("create destination directory: %w", err)
 	}
 	_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 	if _, err := db.Exec(`VACUUM INTO ?`, destPath); err != nil {
 		return fmt.Errorf("copy database: %w", err)
 	}
+	_ = os.Chmod(destPath, 0o600)
 	return nil
 }

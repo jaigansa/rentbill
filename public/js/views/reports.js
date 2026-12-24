@@ -98,7 +98,7 @@ var AppReports = window.AppReports = (() => {
       App.showToast('Select a JSON backup file', 'error');
       return;
     }
-    if (!confirm('Restore will overwrite all current data. Continue?')) return;
+    if (!(await App.confirm('Restore will overwrite all current data. Continue?', { title: 'Restore Backup', confirmLabel: 'Restore' }))) return;
 
     try {
       const text = await fileInput.files[0].text();

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -422,18 +423,33 @@ func TestSettingsDBPathSwitch(t *testing.T) {
 		t.Fatalf("expected saved db path %q, got %q", customPath, got)
 	}
 
-	// Verify /api/info reflects the new path and properties were copied over.
+	// Verify /api/info reflects the new path, custom flag, and copied properties.
 	infoRes := GET(t, ts, "/api/info")
 	var info map[string]interface{}
 	requireOK(t, infoRes, &info)
-	if info["db_path"] != customPath {
-		t.Fatalf("expected info db_path %q, got %v", customPath, info["db_path"])
+	if info["db_path"] != customPath || info["is_custom_db_path"] != true || info["default_db_exists"] != false {
+		t.Fatalf("unexpected info on custom path: %+v", info)
 	}
 	propsRes := GET(t, ts, "/api/properties")
 	var props []map[string]interface{}
 	requireOK(t, propsRes, &props)
 	if len(props) != 1 || props[0]["name"] != "Sync Block" {
 		t.Fatalf("expected copied property in new DB, got %+v", props)
+	}
+
+	// Trailing-slash directory path auto-appends rentbill.db.
+	dirTarget := filepath.Join(t.TempDir(), "folder") + string(os.PathSeparator)
+	res = POSTJSON(t, ts, "/api/settings/db-path", map[string]interface{}{
+		"path":         dirTarget,
+		"copy_current": true,
+	})
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("expected 200 for directory hint path, got %d: %s", res.StatusCode, string(b))
+	}
+	wantDirDB := filepath.Join(strings.TrimSuffix(dirTarget, string(os.PathSeparator)), "rentbill.db")
+	if curPath, _ := srv.GetDBInfo(); curPath != wantDirDB {
+		t.Fatalf("expected active path %q for folder hint, got %q", wantDirDB, curPath)
 	}
 
 	// Reject copy_current = true when destination already exists.
@@ -449,9 +465,10 @@ func TestSettingsDBPathSwitch(t *testing.T) {
 		t.Fatalf("expected 400 when copying over existing file, got %d", res.StatusCode)
 	}
 
-	// Reset back to default DB path.
+	// Reset back to default DB path while copying current data back.
 	res = POSTJSON(t, ts, "/api/settings/db-path", map[string]interface{}{
-		"reset": true,
+		"reset":        true,
+		"copy_current": true,
 	})
 	if res.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(res.Body)
@@ -462,6 +479,18 @@ func TestSettingsDBPathSwitch(t *testing.T) {
 	}
 	if curPath, _ := srv.GetDBInfo(); curPath != database.DefaultDBPath() {
 		t.Fatalf("expected active path %q after reset, got %q", database.DefaultDBPath(), curPath)
+	}
+	infoAfterRes := GET(t, ts, "/api/info")
+	var infoAfter map[string]interface{}
+	requireOK(t, infoAfterRes, &infoAfter)
+	if infoAfter["is_custom_db_path"] != false || infoAfter["default_db_exists"] != true {
+		t.Fatalf("unexpected info after reset: %+v", infoAfter)
+	}
+	propsAfterRes := GET(t, ts, "/api/properties")
+	var propsAfter []map[string]interface{}
+	requireOK(t, propsAfterRes, &propsAfter)
+	if len(propsAfter) != 1 || propsAfter[0]["name"] != "Sync Block" {
+		t.Fatalf("expected property copied back to default DB, got %+v", propsAfter)
 	}
 }
 
@@ -577,4 +606,121 @@ func TestTenantVacatePreviewAndCreateAPI(t *testing.T) {
 
 func jsonID(id int64) string {
 	return strconv.FormatInt(id, 10)
+}
+
+func TestSecurityHardeningControls(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "hardening.db")
+	db, err := database.InitDB(dbPath)
+	if err != nil {
+		t.Fatalf("InitDB: %v", err)
+	}
+	defer db.Close()
+
+	srv := api.NewServer(db)
+	srv.SetDBInfo(dbPath, false)
+	mux := http.NewServeMux()
+	api.RegisterRoutes(srv, mux)
+	ts := httptest.NewServer(api.SecurityMiddleware(mux, "127.0.0.1", false))
+	defer ts.Close()
+
+	// 1. Protected app_pin* keys cannot be written via POST /api/settings.
+	for _, key := range []string{"app_pin", "app_pin_hash", "app_pin_enabled", "APP_PIN_EXTRA"} {
+		res := POSTJSON(t, ts, "/api/settings", map[string]string{"key": key, "value": "evil"})
+		if res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("expected 400 for protected setting key %q, got %d", key, res.StatusCode)
+		}
+	}
+
+	// 2. Printer SSRF validation rejects loopback, metadata, unspecified hosts & bad ports.
+	for _, badHost := range []string{"127.0.0.1", "localhost", "::1", "169.254.169.254", "0.0.0.0"} {
+		res := POSTJSON(t, ts, "/api/settings", map[string]string{"key": "printer_host", "value": badHost})
+		if res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("expected 400 for forbidden printer_host %q, got %d", badHost, res.StatusCode)
+		}
+	}
+	for _, badPort := range []string{"0", "70000", "abc"} {
+		res := POSTJSON(t, ts, "/api/settings", map[string]string{"key": "printer_port", "value": badPort})
+		if res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid printer_port %q, got %d", badPort, res.StatusCode)
+		}
+	}
+
+	// 3. DB path requires a valid DB extension locally.
+	nonDB := filepath.Join(t.TempDir(), "notes.txt")
+	res := POSTJSON(t, ts, "/api/settings/db-path", map[string]interface{}{"path": nonDB})
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-db extension, got %d", res.StatusCode)
+	}
+
+	// 4. DB path switching is blocked in LAN sharing mode.
+	srv.SetAllowRemote(true)
+	lanRes := POSTJSON(t, ts, "/api/settings/db-path", map[string]interface{}{"path": filepath.Join(t.TempDir(), "new.db")})
+	if lanRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for db-path switch in LAN mode, got %d", lanRes.StatusCode)
+	}
+	srv.SetAllowRemote(false)
+
+	// 5. Pagination limit is capped at 1000.
+	limRes := GET(t, ts, "/api/properties?limit=999999")
+	if limRes.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for paginated properties, got %d", limRes.StatusCode)
+	}
+	if got := limRes.Header.Get("X-Pagination-Limit"); got != "1000" {
+		t.Fatalf("expected X-Pagination-Limit 1000, got %q", got)
+	}
+
+	// 6. Changing PIN revokes previously issued sessions.
+	set1 := POSTJSON(t, ts, "/api/auth/set-pin", map[string]string{"pin": "1111"})
+	var body1 map[string]string
+	requireOK(t, set1, &body1)
+	tok1 := body1["token"]
+
+	set2 := POSTJSON(t, ts, "/api/auth/set-pin", map[string]string{"pin": "2222", "current_pin": "1111"})
+	var body2 map[string]string
+	requireOK(t, set2, &body2)
+	tok2 := body2["token"]
+
+	reqOld, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/properties", nil)
+	reqOld.Header.Set("Authorization", "Bearer "+tok1)
+	if r, _ := ts.Client().Do(reqOld); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected old session token revoked after PIN change (401), got %d", r.StatusCode)
+	}
+
+	reqNew, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/properties", nil)
+	reqNew.Header.Set("Authorization", "Bearer "+tok2)
+	if r, _ := ts.Client().Do(reqNew); r.StatusCode != http.StatusOK {
+		t.Fatalf("expected new session token valid after PIN change (200), got %d", r.StatusCode)
+	}
+
+	// 7. Per-IP PIN rate limiting isolates lockouts between different RemoteAddrs.
+	for i := 0; i < 5; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/verify", strings.NewReader(`{"pin":"0000"}`))
+		req.Host = "127.0.0.1:8080"
+		req.RemoteAddr = "192.168.1.50:12345"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, rec.Code)
+		}
+	}
+	lockedReq := httptest.NewRequest(http.MethodPost, "/api/auth/verify", strings.NewReader(`{"pin":"2222"}`))
+	lockedReq.Host = "127.0.0.1:8080"
+	lockedReq.RemoteAddr = "192.168.1.50:12346"
+	lockedReq.Header.Set("Content-Type", "application/json")
+	lockedRec := httptest.NewRecorder()
+	mux.ServeHTTP(lockedRec, lockedReq)
+	if lockedRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 for locked IP, got %d", lockedRec.Code)
+	}
+
+	otherReq := httptest.NewRequest(http.MethodPost, "/api/auth/verify", strings.NewReader(`{"pin":"2222"}`))
+	otherReq.Host = "127.0.0.1:8080"
+	otherReq.RemoteAddr = "192.168.1.51:22222"
+	otherReq.Header.Set("Content-Type", "application/json")
+	otherRec := httptest.NewRecorder()
+	mux.ServeHTTP(otherRec, otherReq)
+	if otherRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for separate client IP, got %d", otherRec.Code)
+	}
 }

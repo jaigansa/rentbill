@@ -22,7 +22,7 @@ Single-landlord desktop/local-server app to manage properties, tenants, monthly 
 | Database | SQLite via `modernc.org/sqlite` (single connection, WAL, `foreign_keys=ON`) |
 | Frontend | Embedded responsive single-page PWA (`public/`), served via `go embed` / `http.FS` |
 | Icons | Lucide (`data-lucide`) via `lucide.min.js` |
-| GUI launcher | Chromium app mode (`--app=`) or kiosk mode (`--kiosk`) via `internal/gui`, fallback to default browser |
+| GUI launcher | Chromium app mode (`--app=`) or kiosk mode (`--kiosk`) via `internal/browser`, fallback to default browser |
 | Build | `make build` / `go build -o rentbill .` |
 | Tests | `go test -v ./...` |
 | Lint | `go vet ./...` + `gofmt -l .` (must be empty) |
@@ -31,22 +31,26 @@ Single-landlord desktop/local-server app to manage properties, tenants, monthly 
 
 ```
 main.go              # CLI entry, flags, server lifecycle, DB init, GUI launch
+embed.go             # //go:embed all:public
 internal/
-├── api/             # server.go, middleware.go, routes.go, handlers.go, api_test.go, api_handlers_test.go
+├── amount/          # amount.go — INR amount-in-words formatter
+├── api/             # server.go, routes.go, middleware.go, helpers.go, static.go,
+│                    # auth.go, properties.go, tenants.go, bills.go, payments.go,
+│                    # expenses.go, credit_notes.go, reports.go, settings.go, backup.go
 ├── database/        # db.go, models.go, db_test.go
-│   └── queries/     # bills.go, tenants.go, properties.go, expenses.go, credit_notes.go, reports.go, auth.go, settings.go, backup.go
+│   └── queries/     # auth.go, backup.go, bills.go, credit_notes.go, expenses.go,
+│                    # payments.go, properties.go, reports.go, settings.go, tenants.go, vacate.go
 ├── printer/         # printer.go — TCP ESC/POS POS printer client
-└── gui/             # launcher.go — Chromium --app= / --kiosk launcher
+└── browser/         # launcher.go — Chromium --app= / --kiosk launcher
 public/
-├── index.html       # Vertical left nav (collapsible), PWA shell, 6 tab views
+├── index.html       # Vertical left nav (collapsible), PWA shell, 7 tab views
 ├── css/style.css
 ├── js/api.js        # fetchWithAuth, all API clients, formatINR
-├── js/app.js        # App orchestrator, nav toggle
-├── js/views/*.js    # Per-tab view modules
+├── js/app.js        # App orchestrator, nav toggle, event delegation
+├── js/views/*.js    # dashboard, tenants, vacate, bills, collections, expenses, credit_notes, reports, settings
 ├── js/lucide.min.js
 ├── manifest.json    # PWA manifest
 └── icons/           # SVG icon placeholders (72px–512px)
-scripts/             # build.sh, test.sh
 rentbill.sh          # Linux install/run/status/logs/uninstall wrapper
 Makefile             # build/test/check/cross-compile targets
 go.mod / go.sum
@@ -153,7 +157,7 @@ make test
 make check && make test
 ```
 
-13 tests cover: health, property/tenant CRUD, bill lifecycle (create → payment → PAID), batch idempotency, arrears carry-forward, soft deletes, settings, PIN enable/verify/disable.
+Unit and integration tests cover: health, property/tenant CRUD, bill lifecycle (create → payment → PAID), batch idempotency, arrears carry-forward, vacate settlements, soft deletes, settings, PIN enable/verify/disable, security hardening, and static embedding.
 
 ## Cross-Compilation
 

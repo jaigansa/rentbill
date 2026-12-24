@@ -28,6 +28,8 @@ desktop.ini
 *.swo
 *~
 .system_generated/
+.agents/
+.opencode/
 
 # Environment Local Secrets
 .env

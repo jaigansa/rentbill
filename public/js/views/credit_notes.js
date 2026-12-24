@@ -32,7 +32,7 @@ var AppCreditNotes = window.AppCreditNotes = (() => {
           <td class="amount-inr">${API.formatINR(cn.amount || 0)}</td>
           <td>${escapeHtml((cn.issue_date || '').slice(0, 10))}</td>
           <td>${escapeHtml(cn.reason || '-')}</td>
-          <td><span class="status-badge status-${cn.status}">${cn.status}</span></td>
+          <td><span class="status-badge status-${escapeHtml(cn.status)}">${escapeHtml(cn.status)}</span></td>
           <td class="actions-cell">${actionHtml}</td>
         `;
         tbody.appendChild(tr);
@@ -107,7 +107,7 @@ var AppCreditNotes = window.AppCreditNotes = (() => {
   }
 
   async function deleteNote(id) {
-    if (!confirm('Void this credit note?')) return;
+    if (!(await App.confirm('Void this credit note?', { title: 'Void Credit Note', confirmLabel: 'Void' }))) return;
     try {
       await API.deleteCreditNote(id);
       App.showToast('Credit note voided', 'success');

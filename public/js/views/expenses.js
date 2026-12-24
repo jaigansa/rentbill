@@ -125,7 +125,7 @@ var AppExpenses = window.AppExpenses = (() => {
   }
 
   async function deleteExpense(id) {
-    if (!confirm('Delete this expense?')) return;
+    if (!(await App.confirm('Delete this expense?', { title: 'Delete Expense', confirmLabel: 'Delete' }))) return;
     try {
       await API.deleteExpense(id);
       App.showToast('Expense deleted', 'success');
