@@ -121,22 +121,40 @@ func GetAllTenants(db *database.DB) ([]*database.Tenant, error) {
 
 // GetTenantsList returns tenants, optionally including inactive ones, with optional limit/offset pagination.
 func GetTenantsList(db *database.DB, includeInactive bool, limit, offset int) ([]*database.Tenant, error) {
-	args := []interface{}{}
+	return GetTenantsFiltered(db, includeInactive, "", nil, limit, offset)
+}
+
+func buildTenantsFilterWhere(includeInactive bool, search string, propertyIDs []int64) (string, []interface{}) {
+	var conds []string
+	var args []interface{}
+	if !includeInactive {
+		conds = append(conds, `t.is_active = 1`)
+	}
+	if len(propertyIDs) > 0 {
+		conds = append(conds, `t.property_id IN (`+sqlInPlaceholders(len(propertyIDs))+`)`)
+		for _, pid := range propertyIDs {
+			args = append(args, pid)
+		}
+	}
+	if q := strings.TrimSpace(search); q != "" {
+		like := `%` + strings.ToLower(q) + `%`
+		conds = append(conds, `(LOWER(t.name) LIKE ? OR LOWER(COALESCE(t.phone, '')) LIKE ?)`)
+		args = append(args, like, like)
+	}
+	if len(conds) == 0 {
+		return ``, args
+	}
+	return ` WHERE ` + strings.Join(conds, ` AND `), args
+}
+
+// GetTenantsFiltered returns tenants filtered by active flag, search query, and property IDs with pagination.
+func GetTenantsFiltered(db *database.DB, includeInactive bool, search string, propertyIDs []int64, limit, offset int) ([]*database.Tenant, error) {
+	where, args := buildTenantsFilterWhere(includeInactive, search, propertyIDs)
 	query := `SELECT ` + tenantSelectCols + `
 		FROM tenants t
-		LEFT JOIN properties p ON t.property_id = p.id`
-	if !includeInactive {
-		query += ` WHERE t.is_active = 1`
-	}
-	query += ` ORDER BY t.is_active DESC, t.name ASC`
-	if limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, limit)
-	}
-	if offset > 0 {
-		query += ` OFFSET ?`
-		args = append(args, offset)
-	}
+		LEFT JOIN properties p ON t.property_id = p.id` + where + `
+		ORDER BY t.is_active DESC, t.name ASC`
+	appendPaginationClause(&query, &args, limit, offset)
 
 	rows, err := db.Query(query, args...)
 	if err != nil {
@@ -157,11 +175,13 @@ func GetTenantsList(db *database.DB, includeInactive bool, limit, offset int) ([
 
 // CountTenants returns the total count of tenants, optionally including inactive ones.
 func CountTenants(db *database.DB, includeInactive bool) (int, error) {
-	query := `SELECT COUNT(*) FROM tenants t`
-	args := []interface{}{}
-	if !includeInactive {
-		query += ` WHERE t.is_active = 1`
-	}
+	return CountTenantsFiltered(db, includeInactive, "", nil)
+}
+
+// CountTenantsFiltered returns the count of tenants matching active flag, search query, and property IDs.
+func CountTenantsFiltered(db *database.DB, includeInactive bool, search string, propertyIDs []int64) (int, error) {
+	where, args := buildTenantsFilterWhere(includeInactive, search, propertyIDs)
+	query := `SELECT COUNT(*) FROM tenants t` + where
 	var count int
 	err := db.QueryRow(query, args...).Scan(&count)
 	return count, err

@@ -2,7 +2,16 @@
 
 var AppTenants = window.AppTenants = (() => {
   let properties = [];
+  let allProperties = [];
+  let activeCountsByProp = new Map();
   let tenants = [];
+  let propLimit = 10;
+  let propOffset = 0;
+  let propTotal = 0;
+  let tenLimit = 20;
+  let tenOffset = 0;
+  let tenTotal = 0;
+  let searchTimer = null;
   let propertiesCollapsed = localStorage.getItem('rb_properties_collapsed') === 'true';
 
   const fromPaise = (p) => API.paiseToRupees(p);
@@ -34,7 +43,24 @@ var AppTenants = window.AppTenants = (() => {
 
   async function loadProperties() {
     try {
-      properties = (await API.getProperties()) || [];
+      const [paged, allProps, activeList] = await Promise.all([
+        API.getPropertiesPaged(propLimit, propOffset),
+        API.getProperties(),
+        API.getTenants(false).catch(() => []),
+      ]);
+      properties = paged.items || [];
+      propTotal = paged.total || 0;
+      allProperties = allProps || properties;
+      activeCountsByProp = new Map();
+      for (const t of (activeList || [])) {
+        if (t.is_active) {
+          activeCountsByProp.set(t.property_id, (activeCountsByProp.get(t.property_id) || 0) + 1);
+        }
+      }
+      if (properties.length === 0 && propTotal > 0 && propOffset > 0) {
+        propOffset = Math.max(0, Math.floor((propTotal - 1) / propLimit) * propLimit);
+        return loadProperties();
+      }
       renderProperties();
       populatePropertySelects();
     } catch (err) {
@@ -44,7 +70,7 @@ var AppTenants = window.AppTenants = (() => {
 
   function renderProperties() {
     const countEl = document.getElementById('properties-count');
-    if (countEl) countEl.textContent = properties.length ? `(${properties.length})` : '';
+    if (countEl) countEl.textContent = propTotal ? `(${propTotal})` : '';
     applyPropertiesCollapse();
 
     const tbody = document.getElementById('properties-table-body');
@@ -53,11 +79,12 @@ var AppTenants = window.AppTenants = (() => {
 
     if (properties.length === 0) {
       tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);">No properties yet. Click "+ Add Property" to get started.</td></tr>`;
+      App.renderPagination('props-pagination', { total: 0 });
       return;
     }
 
     for (const p of properties) {
-      const activeCount = tenants.filter((t) => t.property_id === p.id && t.is_active).length;
+      const activeCount = activeCountsByProp.get(p.id) || 0;
       const actionHtml = App.actionMenuButton([
         { label: 'Edit', icon: 'pencil', tone: 'edit', onClick: () => openPropertyModal(p.id) },
         { label: 'Delete', icon: 'trash-2', danger: true, onClick: () => deleteProperty(p.id) },
@@ -73,6 +100,20 @@ var AppTenants = window.AppTenants = (() => {
       tbody.appendChild(tr);
     }
     App.refreshIcons();
+    App.renderPagination('props-pagination', {
+      total: propTotal,
+      limit: propLimit,
+      offset: propOffset,
+      onPageChange: (page) => {
+        propOffset = (page - 1) * propLimit;
+        loadProperties();
+      },
+      onLimitChange: (sz) => {
+        propLimit = sz;
+        propOffset = 0;
+        loadProperties();
+      },
+    });
   }
 
   function populatePropertySelects() {
@@ -82,26 +123,28 @@ var AppTenants = window.AppTenants = (() => {
     const expModal = document.getElementById('exp-property');
 
     if (filterSel) {
-      const cur = filterSel.value;
+      const cur = window.AppSelect ? AppSelect.getValues(filterSel) : (filterSel.value ? [filterSel.value] : []);
       filterSel.innerHTML = '<option value="">All Properties</option>' +
-        properties.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
-      filterSel.value = cur;
+        allProperties.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+      if (window.AppSelect) AppSelect.setValues(filterSel, cur);
+      else filterSel.value = cur[0] || '';
     }
     if (modalSel) {
-      modalSel.innerHTML = properties.length
-        ? properties.map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${API.formatINR(p.default_rent || 0)})</option>`).join('')
+      modalSel.innerHTML = allProperties.length
+        ? allProperties.map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${API.formatINR(p.default_rent || 0)})</option>`).join('')
         : '<option value="">-- Add a property first --</option>';
     }
     if (expFilter) {
-      const cur = expFilter.value;
+      const cur = window.AppSelect ? AppSelect.getValues(expFilter) : (expFilter.value ? [expFilter.value] : []);
       expFilter.innerHTML = '<option value="">All Properties</option>' +
-        properties.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
-      expFilter.value = cur;
+        allProperties.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+      if (window.AppSelect) AppSelect.setValues(expFilter, cur);
+      else expFilter.value = cur[0] || '';
     }
     if (expModal) {
       const cur = expModal.value;
       expModal.innerHTML = '<option value="">General (All Properties)</option>' +
-        properties.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+        allProperties.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
       expModal.value = cur;
     }
   }
@@ -109,7 +152,7 @@ var AppTenants = window.AppTenants = (() => {
   function openPropertyModal(id = null) {
     document.getElementById('prop-edit-id').value = id || '';
     if (id) {
-      const p = properties.find((x) => x.id === id);
+      const p = allProperties.find((x) => x.id === id) || properties.find((x) => x.id === id);
       if (!p) return;
       document.getElementById('prop-modal-title').textContent = 'Edit Property';
       document.getElementById('prop-name').value = p.name;
@@ -163,12 +206,40 @@ var AppTenants = window.AppTenants = (() => {
     }
   }
 
+  function onFilterChange() {
+    tenOffset = 0;
+    loadTenants();
+  }
+
+  function onSearchInput() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      tenOffset = 0;
+      loadTenants();
+    }, 220);
+  }
+
   async function loadTenants() {
     try {
       const showInactive = document.getElementById('tenant-show-inactive')?.checked || false;
-      tenants = (await API.getTenants(showInactive)) || [];
+      const search = (document.getElementById('tenant-search')?.value || '').trim();
+      const propEl = document.getElementById('tenant-prop-filter');
+      const propertyIds = window.AppSelect ? AppSelect.getValues(propEl) : (propEl?.value ? [propEl.value] : []);
+
+      const res = await API.getTenantsPaged({
+        includeInactive: showInactive,
+        q: search,
+        propertyIds,
+        limit: tenLimit,
+        offset: tenOffset,
+      });
+      tenants = res.items || [];
+      tenTotal = res.total || 0;
+      if (tenants.length === 0 && tenTotal > 0 && tenOffset > 0) {
+        tenOffset = Math.max(0, Math.floor((tenTotal - 1) / tenLimit) * tenLimit);
+        return loadTenants();
+      }
       renderTenants();
-      renderProperties();
     } catch (err) {
       App.showToast('Failed to load tenants: ' + err.message, 'error');
     }
@@ -179,22 +250,14 @@ var AppTenants = window.AppTenants = (() => {
     if (!tbody) return;
     tbody.innerHTML = '';
 
-    const search = (document.getElementById('tenant-search')?.value || '').trim().toLowerCase();
-    const propFilter = document.getElementById('tenant-prop-filter')?.value || '';
-
-    const filtered = tenants.filter((t) => {
-      if (propFilter && String(t.property_id) !== propFilter) return false;
-      if (search && !(t.name.toLowerCase().includes(search) || (t.phone || '').includes(search))) return false;
-      return true;
-    });
-
-    if (filtered.length === 0) {
+    if (tenants.length === 0) {
       tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">No tenants found.</td></tr>`;
+      App.renderPagination('tenants-pagination', { total: 0 });
       return;
     }
 
-    for (const t of filtered) {
-      const prop = properties.find((p) => p.id === t.property_id);
+    for (const t of tenants) {
+      const prop = allProperties.find((p) => p.id === t.property_id) || properties.find((p) => p.id === t.property_id);
       const effectiveRent = t.rent > 0 ? t.rent : (prop ? prop.default_rent : 0);
       const rentHint = t.rent > 0 ? '' : ' <small style="color:var(--text-muted);">(default)</small>';
       const maintHint = t.maintenance_charge > 0 ? `<div style="font-size:0.74rem;color:var(--text-muted);font-weight:400;">+ Maint ${API.formatINR(t.maintenance_charge)}</div>` : '';
@@ -227,13 +290,27 @@ var AppTenants = window.AppTenants = (() => {
       tbody.appendChild(tr);
     }
     App.refreshIcons();
+    App.renderPagination('tenants-pagination', {
+      total: tenTotal,
+      limit: tenLimit,
+      offset: tenOffset,
+      onPageChange: (page) => {
+        tenOffset = (page - 1) * tenLimit;
+        loadTenants();
+      },
+      onLimitChange: (sz) => {
+        tenLimit = sz;
+        tenOffset = 0;
+        loadTenants();
+      },
+    });
   }
 
   async function openTenantModal(id = null) {
-    if (properties.length === 0) {
+    if (allProperties.length === 0) {
       await loadProperties();
     }
-    if (properties.length === 0) {
+    if (allProperties.length === 0) {
       App.showToast('Please add a property first', 'warning');
       openPropertyModal();
       return;
@@ -490,6 +567,8 @@ var AppTenants = window.AppTenants = (() => {
     deleteProperty,
     loadTenants,
     renderTenants,
+    onFilterChange,
+    onSearchInput,
     openTenantModal,
     toggleTenantWaterFields,
     onIfscInput,

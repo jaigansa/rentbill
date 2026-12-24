@@ -75,14 +75,7 @@ func GetCreditNotes(db *database.DB, tenantID int64, limit, offset int) ([]*data
 		args = append(args, tenantID)
 	}
 	query += ` ORDER BY cn.issue_date DESC, cn.created_at DESC`
-	if limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, limit)
-	}
-	if offset > 0 {
-		query += ` OFFSET ?`
-		args = append(args, offset)
-	}
+	appendPaginationClause(&query, &args, limit, offset)
 
 	rows, err := db.Query(query, args...)
 	if err != nil {

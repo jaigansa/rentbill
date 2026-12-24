@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0f172a">
+  <meta name="theme-color" content="#102a33">
   <title>RentBill — Rent Billing (INR)</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icons/icon-192x192.svg">
   <link rel="stylesheet" href="/css/style.css">
   <script src="/js/lucide.min.js" defer></script>
   <script src="/js/api.js" defer></script>
+  <script src="/js/ui_select.js" defer></script>
   <script src="/js/views/dashboard.js" defer></script>
   <script src="/js/views/tenants.js" defer></script>
   <script src="/js/views/vacate.js" defer></script>
@@ -65,7 +66,7 @@
         <span data-lucide="file-text"></span>
         <span class="nav-label">Credit Notes</span>
       </div>
-      <div class="nav-item" data-tab="reports" title="Reports & Backup">
+      <div class="nav-item" data-tab="reports" title="Reports">
         <span data-lucide="bar-chart-2"></span>
         <span class="nav-label">Reports</span>
       </div>
@@ -107,9 +108,7 @@
               <select id="dash-month-filter" class="dash-native-select" aria-hidden="true" tabindex="-1" data-change-action="dash-month">
                 <option value="ALL">All Months</option>
               </select>
-              <button type="button" class="dash-dropdown-trigger" id="dash-month-trigger" aria-haspopup="listbox" aria-expanded="false" data-action="dash-toggle-month">
-                <span class="dash-dropdown-icon" data-lucide="calendar"></span>
-                <span class="dash-dropdown-label">Month</span>
+              <button type="button" class="dash-dropdown-trigger" id="dash-month-trigger" aria-label="Filter by month" aria-haspopup="listbox" aria-expanded="false" data-action="dash-toggle-month">
                 <span class="dash-dropdown-val" id="dash-month-label">All Months</span>
                 <span class="dash-dropdown-caret" data-lucide="chevron-down"></span>
               </button>
@@ -120,9 +119,7 @@
               <select id="dash-tenant-filter" class="dash-native-select" aria-hidden="true" tabindex="-1" data-change-action="dash-tenant">
                 <option value="ALL">All Tenants</option>
               </select>
-              <button type="button" class="dash-dropdown-trigger" id="dash-tenant-trigger" aria-haspopup="listbox" aria-expanded="false" data-action="dash-toggle-tenant">
-                <span class="dash-dropdown-icon" data-lucide="users"></span>
-                <span class="dash-dropdown-label">Tenant</span>
+              <button type="button" class="dash-dropdown-trigger" id="dash-tenant-trigger" aria-label="Filter by tenant" aria-haspopup="listbox" aria-expanded="false" data-action="dash-toggle-tenant">
                 <span class="dash-dropdown-val" id="dash-tenant-label">All Tenants</span>
                 <span class="dash-dropdown-caret" data-lucide="chevron-down"></span>
               </button>
@@ -215,7 +212,7 @@
             <span id="properties-collapse-label">Collapse</span>
           </button>
         </div>
-        <div class="table-wrap" id="properties-table-wrap" style="margin-bottom:1.5rem;">
+        <div class="table-wrap" id="properties-table-wrap">
           <table>
             <thead>
               <tr>
@@ -225,6 +222,7 @@
             <tbody id="properties-table-body"></tbody>
           </table>
         </div>
+        <div id="props-pagination" class="pagination-bar no-print" style="margin-bottom:1.5rem;"></div>
 
         <div class="section-title">
           <span>Tenants</span>
@@ -234,7 +232,7 @@
               <input type="text" id="tenant-search" class="form-input bills-search-input" placeholder="Search tenant..." autocomplete="off" data-input-action="ten-search">
               <button type="button" class="search-clear-btn" data-clear-search="tenant-search" aria-label="Clear tenant search"><span data-lucide="x"></span></button>
             </div>
-            <select id="tenant-prop-filter" class="form-input bills-status-select" data-change-action="ten-prop-filter">
+            <select id="tenant-prop-filter" class="form-input bills-status-select" data-multi="true" data-change-action="ten-prop-filter">
               <option value="">All Properties</option>
             </select>
             <label class="checkbox-label">
@@ -252,6 +250,7 @@
             <tbody id="tenants-table-body"></tbody>
           </table>
         </div>
+        <div id="tenants-pagination" class="pagination-bar no-print"></div>
       </section>
 
       <!-- Bills View -->
@@ -277,6 +276,10 @@
               <div class="batch-preview-meta" id="preview-summary">Checking tenants...</div>
             </div>
             <div class="toolbar">
+              <label class="batch-issue-field">
+                <span>Issue Date</span>
+                <input type="date" id="batch-issue-date" class="form-input" aria-label="Batch issue date">
+              </label>
               <label class="checkbox-label batch-select-all">
                 <input type="checkbox" id="preview-select-all" checked data-change-action="bills-select-all"> Select All
               </label>
@@ -303,7 +306,7 @@
             <input type="month" id="bill-month-filter" class="bills-month-input is-empty" autocomplete="off" data-change-action="bills-month-filter" title="Filter by billing month" aria-label="Filter by billing month">
           </div>
 
-          <select id="bill-status-filter" class="form-input bills-status-select" autocomplete="off" data-change-action="bills-status-filter" aria-label="Filter by status">
+          <select id="bill-status-filter" class="form-input bills-status-select" data-multi="true" autocomplete="off" data-change-action="bills-status-filter" aria-label="Filter by status">
             <option value="">All Statuses</option>
             <option value="UNPAID">Unpaid Only</option>
             <option value="OVERDUE">Overdue</option>
@@ -327,6 +330,7 @@
             <tbody id="bills-table-body"></tbody>
           </table>
         </div>
+        <div id="bills-pagination" class="pagination-bar no-print"></div>
       </section>
 
       <!-- Expenses View -->
@@ -337,10 +341,10 @@
             <p class="dashboard-subtitle">Track property expenses — all amounts in ₹</p>
           </div>
           <div class="toolbar">
-            <select id="exp-prop-filter" class="form-input" style="width:170px;" data-change-action="exp-filter">
+            <select id="exp-prop-filter" class="form-input" data-multi="true" style="width:170px;" data-change-action="exp-filter">
               <option value="">All Properties</option>
             </select>
-            <select id="exp-cat-filter" class="form-input" style="width:150px;" data-change-action="exp-filter">
+            <select id="exp-cat-filter" class="form-input" data-multi="true" style="width:150px;" data-change-action="exp-filter">
               <option value="">All Categories</option>
               <option>Maintenance</option><option>Utilities</option><option>Taxes</option><option>Insurance</option><option>Other</option>
             </select>
@@ -357,6 +361,7 @@
             <tbody id="expenses-table-body"></tbody>
           </table>
         </div>
+        <div id="expenses-pagination" class="pagination-bar no-print"></div>
       </section>
 
       <!-- Credit Notes View -->
@@ -380,59 +385,136 @@
             <tbody id="credit-notes-table-body"></tbody>
           </table>
         </div>
+        <div id="cn-pagination" class="pagination-bar no-print"></div>
       </section>
 
       <!-- Reports View -->
       <section id="reports-view" class="tab-view">
-        <div class="page-header">
-          <div>
-            <h1 class="dashboard-title">Reports &amp; Backup</h1>
-            <p class="dashboard-subtitle">Monthly collection, aging with arrears, category totals, and JSON backup</p>
+        <div class="print-only rep-audit-header" id="rep-audit-header">
+          <div class="rep-audit-left">
+            <div class="rep-audit-entity" id="rep-audit-entity">RentBill Statement</div>
+            <div class="rep-audit-contact" id="rep-audit-contact"></div>
+            <div class="rep-audit-basis">Reporting Currency: INR (₹) · Basis: Cash Receipts &amp; Billed Aging</div>
           </div>
-          <div class="toolbar">
-            <button class="btn btn-primary" data-action="rep-export">Export Backup (JSON)</button>
-            <button class="btn btn-outline" data-open-modal="modal-restore">Restore Backup</button>
+          <div class="rep-audit-right">
+            <div class="rep-audit-doc">STATEMENT OF ACCOUNTS &amp; AUDIT REPORT</div>
+            <div class="rep-audit-period" id="rep-audit-period">Period: All Time</div>
+            <div class="rep-print-meta" id="rep-print-meta"></div>
           </div>
         </div>
 
-        <div class="stats-grid">
+        <div class="page-header no-print">
+          <div>
+            <h1 class="dashboard-title">Reports</h1>
+            <p class="dashboard-subtitle">Monthly collection, expenses, deposits liability, and itemized statements</p>
+          </div>
+          <div class="toolbar">
+            <button type="button" class="btn btn-outline" data-action="rep-csv"><span data-lucide="download"></span><span>Export CSV</span></button>
+            <button type="button" class="btn btn-primary" data-action="rep-print"><span data-lucide="printer"></span><span>Print / Save PDF</span></button>
+          </div>
+        </div>
+
+        <div class="bills-filter-bar no-print" id="rep-filter-bar">
+          <select id="rep-period" class="form-input bills-status-select" aria-label="Report period">
+            <option value="ALL">All Time</option>
+            <option value="FY_CURRENT">Current FY (Apr–Mar)</option>
+            <option value="FY_PREV">Previous FY (Apr–Mar)</option>
+            <option value="THIS_MONTH">This Month</option>
+            <option value="CUSTOM">Custom Date Range</option>
+          </select>
+          <div class="rep-custom-range" id="rep-custom-range" style="display:none;">
+            <input type="date" id="rep-from" class="form-input rep-date-input" aria-label="From date">
+            <span style="color:var(--text-muted);font-size:0.82rem;">to</span>
+            <input type="date" id="rep-to" class="form-input rep-date-input" aria-label="To date">
+          </div>
+          <label class="checkbox-label rep-ledger-toggle">
+            <input type="checkbox" id="rep-include-aging"> Include Aging Report
+          </label>
+          <label class="checkbox-label rep-ledger-toggle">
+            <input type="checkbox" id="rep-include-ledger"> Include Detailed Entries
+          </label>
+          <span class="bills-filter-count" id="rep-period-label">All Time</span>
+        </div>
+
+        <div class="stats-grid rep-stats-5 no-print">
           <div class="stat-card">
             <div class="stat-label">Total Collected</div>
             <div class="stat-value primary" id="rep-collected">₹0.00</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Total Outstanding</div>
-            <div class="stat-value warning" id="rep-outstanding">₹0.00</div>
+            <div class="stat-sub" id="rep-collected-sub">Period cash receipts</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">Total Expenses</div>
             <div class="stat-value danger" id="rep-expenses">₹0.00</div>
+            <div class="stat-sub">Period operating expenses</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Net Income</div>
+            <div class="stat-label">Net Cashflow</div>
             <div class="stat-value success" id="rep-net">₹0.00</div>
+            <div class="stat-sub">Collected − Expenses</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Active Receivables</div>
+            <div class="stat-value warning" id="rep-outstanding">₹0.00</div>
+            <div class="stat-sub">As of today (unpaid bills)</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Deposits Held</div>
+            <div class="stat-value" id="rep-deposits">₹0.00</div>
+            <div class="stat-sub">Refundable liability</div>
           </div>
         </div>
 
-        <div class="section-title"><span>Aging Report (Active Receivables)</span></div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Tenant</th><th>Property</th><th>Current (₹)</th><th>1–30d Overdue (₹)</th><th>31–60d Overdue (₹)</th><th>61+d Overdue (₹)</th><th>Total (₹)</th>
-              </tr>
-            </thead>
-            <tbody id="aging-table-body"></tbody>
-          </table>
+        <div class="print-only rep-doc-summary" id="rep-doc-summary">
+          <div class="section-title"><span>Executive Financial Summary</span><span class="section-count" id="rep-doc-period">All Time</span></div>
+          <div class="rep-doc-summary-grid">
+            <table class="rep-doc-table">
+              <thead>
+                <tr><th>Cashflow Statement (Selected Period)</th><th class="num">Amount (₹)</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Gross Collections Received</td><td class="amount-inr rep-income" id="rep-doc-collected">₹0.00</td></tr>
+                <tr><td>Less: Operating &amp; Maintenance Expenses</td><td class="amount-inr rep-expense" id="rep-doc-expenses">₹0.00</td></tr>
+              </tbody>
+              <tfoot>
+                <tr class="table-total-row"><td>Net Operating Cashflow</td><td class="amount-inr rep-income" id="rep-doc-net">₹0.00</td></tr>
+              </tfoot>
+            </table>
+            <table class="rep-doc-table">
+              <thead>
+                <tr><th>Position &amp; Liabilities (As of Report Date)</th><th class="num">Amount (₹)</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Active Receivables (Unpaid Bills)</td><td class="amount-inr" id="rep-doc-outstanding">₹0.00</td></tr>
+                <tr><td>Security Deposits Held (Refundable Liability)</td><td class="amount-inr" id="rep-doc-deposits">₹0.00</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="rep-aging-section" style="display:none;">
+          <div class="section-title"><span>Aging Report (Active Receivables)</span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tenant</th><th>Property</th><th class="num">Current (₹)</th><th class="num">1–30d Overdue (₹)</th><th class="num">31–60d Overdue (₹)</th><th class="num">61+d Overdue (₹)</th><th class="num">Total (₹)</th>
+                </tr>
+              </thead>
+              <tbody id="aging-table-body"></tbody>
+              <tfoot id="aging-table-foot"></tfoot>
+            </table>
+          </div>
+          <div id="aging-pagination" class="pagination-bar no-print"></div>
         </div>
 
         <div class="section-title"><span>Monthly Breakdown</span></div>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Month</th><th>Billed Charges (₹)</th><th>Collected (₹)</th><th>Expenses (₹)</th><th>Net Cashflow (₹)</th></tr>
+              <tr><th>Month</th><th class="num">Billed Charges (₹)</th><th class="num">Collected (₹)</th><th class="num">Expenses (₹)</th><th class="num">Net Cashflow (₹)</th></tr>
             </thead>
             <tbody id="rep-monthly-body"></tbody>
+            <tfoot id="rep-monthly-foot"></tfoot>
           </table>
         </div>
 
@@ -440,16 +522,85 @@
           <div class="card">
             <div class="card-title">Collections by Method</div>
             <table>
-              <thead><tr><th>Method</th><th>Total (₹)</th></tr></thead>
+              <thead><tr><th>Method</th><th class="num">Total (₹)</th></tr></thead>
               <tbody id="rep-methods-body"></tbody>
+              <tfoot id="rep-methods-foot"></tfoot>
             </table>
           </div>
           <div class="card">
             <div class="card-title">Expenses by Category</div>
             <table>
-              <thead><tr><th>Category</th><th>Total (₹)</th></tr></thead>
+              <thead><tr><th>Category</th><th class="num">Total (₹)</th></tr></thead>
               <tbody id="rep-categories-body"></tbody>
+              <tfoot id="rep-categories-foot"></tfoot>
             </table>
+          </div>
+        </div>
+
+        <div id="rep-ledger-section" style="display:none;">
+          <div class="section-title"><span>Bills</span><span class="section-count" id="rep-bills-count"></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Issue Date</th><th>Bill #</th><th>Tenant</th><th>Month</th><th>Type</th><th class="num">Total (₹)</th><th class="num">Paid (₹)</th><th class="num">Balance (₹)</th><th>Status</th></tr>
+              </thead>
+              <tbody id="rep-bills-body"></tbody>
+              <tfoot id="rep-bills-foot"></tfoot>
+            </table>
+          </div>
+
+          <div class="section-title"><span>Payments &amp; Receipts</span><span class="section-count" id="rep-payments-count"></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Date</th><th>Bill #</th><th>Tenant</th><th>Method</th><th>Ref / UTR #</th><th class="num">Amount (₹)</th></tr>
+              </thead>
+              <tbody id="rep-payments-body"></tbody>
+              <tfoot id="rep-payments-foot"></tfoot>
+            </table>
+          </div>
+
+          <div class="section-title"><span>Expenses</span><span class="section-count" id="rep-expenses-count"></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Date</th><th>Title</th><th>Property</th><th>Category</th><th>Paid To</th><th>Method</th><th class="num">Amount (₹)</th></tr>
+              </thead>
+              <tbody id="rep-expenses-body"></tbody>
+              <tfoot id="rep-expenses-foot"></tfoot>
+            </table>
+          </div>
+
+          <div class="section-title"><span>Credit Notes</span><span class="section-count" id="rep-cn-count"></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Issue Date</th><th>Credit #</th><th>Tenant</th><th>Reason</th><th>Status</th><th class="num">Amount (₹)</th></tr>
+              </thead>
+              <tbody id="rep-cn-body"></tbody>
+              <tfoot id="rep-cn-foot"></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div class="print-only rep-signoff-wrap">
+          <div class="rep-audit-note">Declaration: Prepared from underlying RentBill billing, receipt, expense, and credit-note records. Amounts are stated in Indian Rupees (INR).</div>
+          <div class="rep-signoff">
+            <div class="rep-signoff-box">
+              <div class="rep-signoff-line"></div>
+              <div class="rep-signoff-label">Prepared By / Landlord</div>
+              <div class="rep-signoff-sub" id="rep-signoff-entity">Authorised Signatory</div>
+            </div>
+            <div class="rep-signoff-box">
+              <div class="rep-signoff-line"></div>
+              <div class="rep-signoff-label">Verified By / Auditor</div>
+              <div class="rep-signoff-sub">Chartered Accountant / Reviewer</div>
+            </div>
+            <div class="rep-signoff-box">
+              <div class="rep-signoff-line"></div>
+              <div class="rep-signoff-label">Date &amp; Place</div>
+              <div class="rep-signoff-sub" id="rep-signoff-date"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -1043,14 +1194,18 @@
             <input type="number" id="nb-disc" class="form-input" step="0.01" min="0" value="0" data-input-action="bills-nb-totals">
           </div>
           <div class="form-group">
-            <label class="form-label" for="nb-due">Due Date</label>
-            <input type="date" id="nb-due" class="form-input">
+            <label class="form-label" for="nb-extra-note">Extra Fee Reason (Optional)</label>
+            <input type="text" id="nb-extra-note" class="form-input" placeholder="e.g. Late fee">
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label" for="nb-extra-note">Extra Fee Reason (Optional)</label>
-            <input type="text" id="nb-extra-note" class="form-input" placeholder="e.g. Late fee">
+            <label class="form-label" for="nb-issue">Issue Date</label>
+            <input type="date" id="nb-issue" class="form-input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="nb-due">Due Date</label>
+            <input type="date" id="nb-due" class="form-input">
           </div>
           <div class="form-group">
             <label class="form-label" for="nb-notes">Notes</label>

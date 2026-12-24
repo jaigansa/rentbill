@@ -11,13 +11,15 @@ import (
 func (s *Server) handleExpenses(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
+		propertyIDs := queries.ParseCSVInt64(r.URL.Query().Get("property_ids"))
+		categories := queries.ParseCSVStrings(r.URL.Query().Get("categories"))
 		limit, offset := parsePagination(r)
-		expenses, err := queries.GetExpenses(s.GetDB(), limit, offset)
+		expenses, err := queries.GetExpensesFiltered(s.GetDB(), propertyIDs, categories, limit, offset)
 		if err != nil {
 			sendInternalError(w, "get expenses", err)
 			return
 		}
-		total, err := queries.CountExpenses(s.GetDB())
+		total, err := queries.CountExpensesFiltered(s.GetDB(), propertyIDs, categories)
 		if err != nil {
 			sendInternalError(w, "count expenses", err)
 			return

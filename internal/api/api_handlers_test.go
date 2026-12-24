@@ -724,3 +724,387 @@ func TestSecurityHardeningControls(t *testing.T) {
 		t.Fatalf("expected 200 for separate client IP, got %d", otherRec.Code)
 	}
 }
+
+func TestReportSummaryDateRangeAPI(t *testing.T) {
+	ts, _ := setupTestServer(t)
+
+	var prop database.Property
+	requireCreated(t, POSTJSON(t, ts, "/api/properties", map[string]any{
+		"name":         "Audit Heights",
+		"address":      "42 Audit Lane",
+		"default_rent": 1000000,
+	}), &prop)
+
+	var tenant database.Tenant
+	requireCreated(t, POSTJSON(t, ts, "/api/tenants", map[string]any{
+		"name":             "Audit Tenant",
+		"phone":            "9876543210",
+		"property_id":      prop.ID,
+		"rent":             1000000,
+		"security_deposit": 2500000,
+		"move_in_date":     "2025-01-01",
+		"is_active":        true,
+	}), &tenant)
+
+	var marBill database.Bill
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id":     tenant.ID,
+		"billing_month": "2025-03",
+		"issue_date":    "2025-03-01",
+		"due_date":      "2025-03-10",
+		"rent":          1000000,
+		"water_mode":    "fixed",
+	}), &marBill)
+
+	var marPay database.Payment
+	requireCreated(t, POSTJSON(t, ts, "/api/payments", map[string]any{
+		"bill_id":        marBill.ID,
+		"amount":         1000000,
+		"payment_date":   "2025-03-20",
+		"payment_method": "Cash",
+		"reference_no":   "CASH-MAR",
+	}), &marPay)
+
+	var aprBill database.Bill
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id":     tenant.ID,
+		"billing_month": "2025-04",
+		"issue_date":    "2025-04-01",
+		"due_date":      "2025-04-10",
+		"rent":          1200000,
+		"water_mode":    "fixed",
+	}), &aprBill)
+
+	var aprPay database.Payment
+	requireCreated(t, POSTJSON(t, ts, "/api/payments", map[string]any{
+		"bill_id":        aprBill.ID,
+		"amount":         1200000,
+		"payment_date":   "2025-04-10",
+		"payment_method": "UPI",
+		"reference_no":   "UTR-APR-10",
+	}), &aprPay)
+
+	var marExp database.Expense
+	requireCreated(t, POSTJSON(t, ts, "/api/expenses", map[string]any{
+		"property_id":    prop.ID,
+		"title":          "Plumbing March",
+		"category":       "Repairs",
+		"amount":         300000,
+		"expense_date":   "2025-03-25",
+		"paid_to":        "Raju Plumber",
+		"payment_method": "Cash",
+	}), &marExp)
+
+	var aprExp database.Expense
+	requireCreated(t, POSTJSON(t, ts, "/api/expenses", map[string]any{
+		"property_id":    prop.ID,
+		"title":          "Common EB April",
+		"category":       "Utility",
+		"amount":         400000,
+		"expense_date":   "2025-04-15",
+		"paid_to":        "TNEB",
+		"payment_method": "UPI",
+	}), &aprExp)
+
+	var allSummary database.ReportSummary
+	requireOK(t, GET(t, ts, "/api/reports/summary"), &allSummary)
+	if allSummary.TotalCollected != 2200000 {
+		t.Fatalf("expected all-time collected 2200000, got %d", allSummary.TotalCollected)
+	}
+	if allSummary.TotalExpenses != 700000 {
+		t.Fatalf("expected all-time expenses 700000, got %d", allSummary.TotalExpenses)
+	}
+
+	var fySummary database.ReportSummary
+	requireOK(t, GET(t, ts, "/api/reports/summary?from=2025-04-01&to=2026-03-31"), &fySummary)
+	if fySummary.TotalCollected != 1200000 {
+		t.Fatalf("expected FY collected 1200000, got %d", fySummary.TotalCollected)
+	}
+	if fySummary.TotalExpenses != 400000 {
+		t.Fatalf("expected FY expenses 400000, got %d", fySummary.TotalExpenses)
+	}
+	if fySummary.NetIncome != 800000 {
+		t.Fatalf("expected FY net_income 800000, got %d", fySummary.NetIncome)
+	}
+	if len(fySummary.MonthlyBreakdown) != 1 || fySummary.MonthlyBreakdown[0].Month != "2025-04" {
+		t.Fatalf("expected 1 monthly breakdown entry for 2025-04, got %+v", fySummary.MonthlyBreakdown)
+	}
+	if len(fySummary.CollectionByMethod) != 1 || fySummary.CollectionByMethod[0].Method != "UPI" {
+		t.Fatalf("expected only UPI in collection_by_method, got %+v", fySummary.CollectionByMethod)
+	}
+	if len(fySummary.ExpenseByCategory) != 1 || fySummary.ExpenseByCategory[0].Category != "Utility" {
+		t.Fatalf("expected only Utility in expense_by_category, got %+v", fySummary.ExpenseByCategory)
+	}
+
+	badDateRes := GET(t, ts, "/api/reports/summary?from=bad-date&to=2026-03-31")
+	defer badDateRes.Body.Close()
+	if badDateRes.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid from date, got %d", badDateRes.StatusCode)
+	}
+
+	invertedRes := GET(t, ts, "/api/reports/summary?from=2026-04-01&to=2025-03-31")
+	defer invertedRes.Body.Close()
+	if invertedRes.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for inverted date range, got %d", invertedRes.StatusCode)
+	}
+}
+
+func TestBillManualIssueDateAPI(t *testing.T) {
+	ts, _ := setupTestServer(t)
+
+	var prop database.Property
+	requireCreated(t, POSTJSON(t, ts, "/api/properties", map[string]any{
+		"name":         "IssueDate Villa",
+		"default_rent": 900000,
+	}), &prop)
+
+	var tenant database.Tenant
+	requireCreated(t, POSTJSON(t, ts, "/api/tenants", map[string]any{
+		"name":         "Manual Date Tenant",
+		"phone":        "9876543211",
+		"property_id":  prop.ID,
+		"rent":         900000,
+		"move_in_date": "2025-01-01",
+		"is_active":    true,
+	}), &tenant)
+
+	var singleBill database.Bill
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id":     tenant.ID,
+		"billing_month": "2025-06",
+		"issue_date":    "2025-06-01",
+		"due_date":      "2025-06-05",
+		"rent":          900000,
+		"water_mode":    "fixed",
+	}), &singleBill)
+	if singleBill.IssueDate != "2025-06-01" {
+		t.Fatalf("expected single bill issue_date 2025-06-01, got %q", singleBill.IssueDate)
+	}
+
+	doPut := func(path string, body any) *http.Response {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal put body: %v", err)
+		}
+		req, _ := http.NewRequest(http.MethodPut, ts.URL+path, bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatalf("put %s: %v", path, err)
+		}
+		return res
+	}
+
+	var updated database.Bill
+	requireOK(t, doPut("/api/bills/"+jsonID(singleBill.ID), map[string]any{
+		"issue_date": "2025-06-02",
+		"due_date":   "2025-06-07",
+	}), &updated)
+	if updated.IssueDate != "2025-06-02" || updated.DueDate != "2025-06-07" {
+		t.Fatalf("expected updated issue_date 2025-06-02 and due_date 2025-06-07, got %q / %q", updated.IssueDate, updated.DueDate)
+	}
+
+	var preserved database.Bill
+	requireOK(t, doPut("/api/bills/"+jsonID(singleBill.ID), map[string]any{
+		"notes": "preserve dates",
+	}), &preserved)
+	if preserved.IssueDate != "2025-06-02" {
+		t.Fatalf("expected issue_date preserved as 2025-06-02 when omitted, got %q", preserved.IssueDate)
+	}
+
+	var batchResp struct {
+		Created []*database.Bill `json:"created"`
+		Skipped []int64          `json:"skipped"`
+	}
+	requireOK(t, POSTJSON(t, ts, "/api/bills/batch", map[string]any{
+		"month":      "2025-07",
+		"issue_date": "2025-07-01",
+		"entries": []map[string]any{
+			{"tenant_id": tenant.ID, "rent": 900000, "water_mode": "fixed"},
+		},
+	}), &batchResp)
+	if len(batchResp.Created) != 1 || batchResp.Created[0].IssueDate != "2025-07-01" {
+		t.Fatalf("expected batch bill issue_date 2025-07-01, got %+v", batchResp.Created)
+	}
+
+	badSingle := POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id":     tenant.ID,
+		"billing_month": "2025-08",
+		"issue_date":    "01-08-2025",
+		"rent":          900000,
+	})
+	defer badSingle.Body.Close()
+	if badSingle.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid issue_date on single create, got %d", badSingle.StatusCode)
+	}
+
+	badBatch := POSTJSON(t, ts, "/api/bills/batch", map[string]any{
+		"month":      "2025-08",
+		"issue_date": "not-a-date",
+		"entries":    []map[string]any{{"tenant_id": tenant.ID}},
+	})
+	defer badBatch.Body.Close()
+	if badBatch.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid issue_date on batch create, got %d", badBatch.StatusCode)
+	}
+}
+
+func TestReportAgingPaginationAPI(t *testing.T) {
+	ts, _ := setupTestServer(t)
+
+	var prop database.Property
+	requireCreated(t, POSTJSON(t, ts, "/api/properties", map[string]any{
+		"name":         "Aging Towers",
+		"default_rent": 500000,
+	}), &prop)
+
+	var tenA, tenB database.Tenant
+	requireCreated(t, POSTJSON(t, ts, "/api/tenants", map[string]any{
+		"name":         "Alpha Tenant",
+		"phone":        "9876500001",
+		"property_id":  prop.ID,
+		"rent":         500000,
+		"move_in_date": "2025-01-01",
+		"is_active":    true,
+	}), &tenA)
+	requireCreated(t, POSTJSON(t, ts, "/api/tenants", map[string]any{
+		"name":         "Beta Tenant",
+		"phone":        "9876500002",
+		"property_id":  prop.ID,
+		"rent":         600000,
+		"move_in_date": "2025-01-01",
+		"is_active":    true,
+	}), &tenB)
+
+	var bA1, bA2, bB1 database.Bill
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id":     tenA.ID,
+		"billing_month": "2025-01",
+		"issue_date":    futureDateStr(-80),
+		"due_date":      futureDateStr(-70),
+		"rent":          500000,
+		"water_mode":    "fixed",
+	}), &bA1)
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id":     tenA.ID,
+		"billing_month": "2025-02",
+		"issue_date":    futureDateStr(-20),
+		"due_date":      futureDateStr(-10),
+		"rent":          500000,
+		"water_mode":    "fixed",
+	}), &bA2)
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id":     tenB.ID,
+		"billing_month": "2025-03",
+		"issue_date":    futureDateStr(0),
+		"due_date":      futureDateStr(5),
+		"rent":          600000,
+		"water_mode":    "fixed",
+	}), &bB1)
+
+	res := GET(t, ts, "/api/reports/aging?limit=1&offset=0")
+	if res.Header.Get("X-Total-Count") != "2" {
+		res.Body.Close()
+		t.Fatalf("expected X-Total-Count=2, got %q", res.Header.Get("X-Total-Count"))
+	}
+	var page1 []database.AgingEntry
+	requireOK(t, res, &page1)
+	if len(page1) != 1 || page1[0].TenantName != "Alpha Tenant" || page1[0].TotalOutstanding != 1000000 {
+		t.Fatalf("expected full Alpha Tenant aggregate (1000000), got %+v", page1)
+	}
+	if page1[0].Overdue90 != 500000 || page1[0].Overdue30 != 500000 {
+		t.Fatalf("expected 500000 in 61+d and 500000 in 1-30d, got %+v", page1[0])
+	}
+
+	res2 := GET(t, ts, "/api/reports/aging?limit=1&offset=1")
+	var page2 []database.AgingEntry
+	requireOK(t, res2, &page2)
+	if len(page2) != 1 || page2[0].TenantName != "Beta Tenant" || page2[0].Current != 600000 {
+		t.Fatalf("expected Beta Tenant on page 2 with Current 600000, got %+v", page2)
+	}
+}
+
+func TestFilteredListPaginationAPI(t *testing.T) {
+	ts, _ := setupTestServer(t)
+
+	var p1, p2 database.Property
+	requireCreated(t, POSTJSON(t, ts, "/api/properties", map[string]any{"name": "Green Park", "default_rent": 500000}), &p1)
+	requireCreated(t, POSTJSON(t, ts, "/api/properties", map[string]any{"name": "Blue View", "default_rent": 600000}), &p2)
+
+	var t1, t2, t3 database.Tenant
+	requireCreated(t, POSTJSON(t, ts, "/api/tenants", map[string]any{
+		"name": "Alice", "phone": "9000000001", "property_id": p1.ID, "rent": 500000, "move_in_date": "2025-01-01", "is_active": true,
+	}), &t1)
+	requireCreated(t, POSTJSON(t, ts, "/api/tenants", map[string]any{
+		"name": "Bob", "phone": "9000000002", "property_id": p2.ID, "rent": 600000, "move_in_date": "2025-01-01", "is_active": true,
+	}), &t2)
+	requireCreated(t, POSTJSON(t, ts, "/api/tenants", map[string]any{
+		"name": "Charlie", "phone": "9000000003", "property_id": p1.ID, "rent": 500000, "move_in_date": "2025-01-01", "is_active": true,
+	}), &t3)
+
+	// Offset-only pagination should not fail SQLite syntax.
+	offsetOnlyRes := GET(t, ts, "/api/tenants?offset=1")
+	var offTenants []database.Tenant
+	requireOK(t, offsetOnlyRes, &offTenants)
+	if len(offTenants) != 2 {
+		t.Fatalf("expected 2 tenants for offset=1, got %d", len(offTenants))
+	}
+
+	// Filtered + paginated tenants.
+	tenRes := GET(t, ts, "/api/tenants?property_ids="+jsonID(p1.ID)+"&q=a&limit=1&offset=1")
+	if tenRes.Header.Get("X-Total-Count") != "2" {
+		tenRes.Body.Close()
+		t.Fatalf("expected X-Total-Count=2 for filtered tenants, got %q", tenRes.Header.Get("X-Total-Count"))
+	}
+	var tenPage []database.Tenant
+	requireOK(t, tenRes, &tenPage)
+	if len(tenPage) != 1 || tenPage[0].Name != "Charlie" {
+		t.Fatalf("expected Charlie on page 2, got %+v", tenPage)
+	}
+
+	// Filtered + paginated bills.
+	var b1, b2, b3 database.Bill
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id": t1.ID, "billing_month": "2025-04", "issue_date": "2025-04-01", "due_date": "2025-04-05", "rent": 500000, "water_mode": "fixed",
+	}), &b1)
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id": t2.ID, "billing_month": "2025-04", "issue_date": "2025-04-01", "due_date": futureDateStr(10), "rent": 600000, "water_mode": "fixed",
+	}), &b2)
+	requireCreated(t, POSTJSON(t, ts, "/api/bills", map[string]any{
+		"tenant_id": t3.ID, "billing_month": "2025-04", "issue_date": "2025-04-01", "due_date": "2025-04-05", "rent": 500000, "water_mode": "fixed",
+	}), &b3)
+
+	billRes := GET(t, ts, "/api/bills?statuses=OVERDUE,DRAFT&limit=1&offset=2")
+	if billRes.Header.Get("X-Total-Count") != "3" {
+		billRes.Body.Close()
+		t.Fatalf("expected X-Total-Count=3 for OVERDUE,DRAFT bills, got %q", billRes.Header.Get("X-Total-Count"))
+	}
+	var billPage []database.Bill
+	requireOK(t, billRes, &billPage)
+	if len(billPage) != 1 {
+		t.Fatalf("expected 1 bill on page 3, got %d", len(billPage))
+	}
+
+	// Filtered + paginated expenses.
+	var e1, e2, e3 database.Expense
+	requireCreated(t, POSTJSON(t, ts, "/api/expenses", map[string]any{
+		"property_id": p1.ID, "title": "Tap", "category": "Maintenance", "amount": 10000, "expense_date": "2025-04-02",
+	}), &e1)
+	requireCreated(t, POSTJSON(t, ts, "/api/expenses", map[string]any{
+		"property_id": p2.ID, "title": "Water", "category": "Utilities", "amount": 20000, "expense_date": "2025-04-03",
+	}), &e2)
+	requireCreated(t, POSTJSON(t, ts, "/api/expenses", map[string]any{
+		"property_id": p1.ID, "title": "Tax", "category": "Taxes", "amount": 30000, "expense_date": "2025-04-04",
+	}), &e3)
+
+	expRes := GET(t, ts, "/api/expenses?property_ids="+jsonID(p1.ID)+"&categories=Maintenance,Taxes&limit=1&offset=1")
+	if expRes.Header.Get("X-Total-Count") != "2" {
+		expRes.Body.Close()
+		t.Fatalf("expected X-Total-Count=2 for filtered expenses, got %q", expRes.Header.Get("X-Total-Count"))
+	}
+	var expPage []database.Expense
+	requireOK(t, expRes, &expPage)
+	if len(expPage) != 1 || expPage[0].Title != "Tap" {
+		t.Fatalf("expected Tap on expense page 2 (ordered DESC), got %+v", expPage)
+	}
+}

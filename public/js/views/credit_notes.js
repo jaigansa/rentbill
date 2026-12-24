@@ -2,6 +2,9 @@
 
 var AppCreditNotes = window.AppCreditNotes = (() => {
   let notes = [];
+  let pageLimit = 20;
+  let pageOffset = 0;
+  let totalNotes = 0;
 
   async function init() {
     await loadCreditNotes();
@@ -9,13 +12,21 @@ var AppCreditNotes = window.AppCreditNotes = (() => {
 
   async function loadCreditNotes() {
     try {
-      notes = (await API.getCreditNotes()) || [];
+      const res = await API.getCreditNotesPaged({ limit: pageLimit, offset: pageOffset });
+      notes = res.items || [];
+      totalNotes = res.total || 0;
+      if (notes.length === 0 && totalNotes > 0 && pageOffset > 0) {
+        pageOffset = Math.max(0, Math.floor((totalNotes - 1) / pageLimit) * pageLimit);
+        return loadCreditNotes();
+      }
+
       const tbody = document.getElementById('credit-notes-table-body');
       if (!tbody) return;
       tbody.innerHTML = '';
 
       if (notes.length === 0) {
         tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);">No credit notes found.</td></tr>`;
+        App.renderPagination('cn-pagination', { total: 0 });
         return;
       }
 
@@ -38,6 +49,20 @@ var AppCreditNotes = window.AppCreditNotes = (() => {
         tbody.appendChild(tr);
       }
       App.refreshIcons();
+      App.renderPagination('cn-pagination', {
+        total: totalNotes,
+        limit: pageLimit,
+        offset: pageOffset,
+        onPageChange: (page) => {
+          pageOffset = (page - 1) * pageLimit;
+          loadCreditNotes();
+        },
+        onLimitChange: (sz) => {
+          pageLimit = sz;
+          pageOffset = 0;
+          loadCreditNotes();
+        },
+      });
     } catch (err) {
       App.showToast('Failed to load credit notes: ' + err.message, 'error');
     }

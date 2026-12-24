@@ -5,6 +5,10 @@ var AppBills = window.AppBills = (() => {
   let previewItems = [];
   let batchSubmitting = false;
   let allBills = [];
+  let billLimit = 20;
+  let billOffset = 0;
+  let billTotal = 0;
+  let billSearchTimer = null;
   let cachedTenants = [];
   let cachedSettings = {};
   let activeShareTarget = { billId: null, phone: '', email: '' };
@@ -27,6 +31,11 @@ var AppBills = window.AppBills = (() => {
     if (!m) return s;
     const idx = parseInt(m[2], 10) - 1;
     return (idx >= 0 && idx <= 11) ? `${m[3]} ${SHORT_MONTHS[idx]} ${m[1]}` : s;
+  }
+
+  function todayLocalISO() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   }
 
   function defaultBillingMonth() {
@@ -129,6 +138,10 @@ var AppBills = window.AppBills = (() => {
     try {
       previewItems = (await API.getBatchPreview(previewMonth)) || [];
       document.getElementById('preview-title').textContent = `Batch Bills — ${formatShortMonth(previewMonth)}`;
+      const batchIssueEl = document.getElementById('batch-issue-date');
+      if (batchIssueEl && !batchIssueEl.value) {
+        batchIssueEl.value = todayLocalISO();
+      }
       renderPreview();
       document.getElementById('batch-preview-wrap').style.display = 'block';
     } catch (err) {
@@ -485,14 +498,15 @@ var AppBills = window.AppBills = (() => {
       return;
     }
     if (!validateBatchRows(selectedTids)) return;
-    await submitBatch(previewMonth, entries);
+    const issueDate = document.getElementById('batch-issue-date')?.value || '';
+    await submitBatch(previewMonth, entries, issueDate);
   }
 
-  async function submitBatch(month, entries) {
+  async function submitBatch(month, entries, issueDate = '') {
     batchSubmitting = true;
     updateBatchSummary();
     try {
-      const result = await API.batchCreateBills(month, entries);
+      const result = await API.batchCreateBills(month, entries, issueDate);
       const createdCount = (result.created || []).length;
       const skippedCount = (result.skipped || []).length;
       App.showToast(`Generated ${createdCount} bill(s), skipped ${skippedCount}`, 'success');
@@ -522,21 +536,46 @@ var AppBills = window.AppBills = (() => {
 
   async function clearMonthFilter() {
     const monthEl = document.getElementById('bill-month-filter');
-    const hadMonth = Boolean(monthEl && monthEl.value);
     if (monthEl) monthEl.value = '';
     syncMonthFilterUI();
-    if (hadMonth || allBills.length === 0) {
-      await loadBills();
-    } else {
-      renderBills();
-    }
+    billOffset = 0;
+    await loadBills();
+  }
+
+  function onFilterChange() {
+    billOffset = 0;
+    loadBills();
+  }
+
+  function onSearchInput() {
+    clearTimeout(billSearchTimer);
+    billSearchTimer = setTimeout(() => {
+      billOffset = 0;
+      loadBills();
+    }, 220);
   }
 
   async function loadBills() {
     syncMonthFilterUI();
     try {
       const monthFilter = document.getElementById('bill-month-filter')?.value || '';
-      allBills = (await API.getBills(monthFilter)) || [];
+      const search = (document.getElementById('bill-search')?.value || '').trim();
+      const statusEl = document.getElementById('bill-status-filter');
+      const statuses = window.AppSelect ? AppSelect.getValues(statusEl) : (statusEl?.value ? [statusEl.value] : []);
+
+      const res = await API.getBillsPaged({
+        month: monthFilter,
+        q: search,
+        statuses,
+        limit: billLimit,
+        offset: billOffset,
+      });
+      allBills = res.items || [];
+      billTotal = res.total || 0;
+      if (allBills.length === 0 && billTotal > 0 && billOffset > 0) {
+        billOffset = Math.max(0, Math.floor((billTotal - 1) / billLimit) * billLimit);
+        return loadBills();
+      }
       renderBills();
     } catch (err) {
       App.showToast('Failed to load bills: ' + err.message, 'error');
@@ -549,37 +588,24 @@ var AppBills = window.AppBills = (() => {
     if (!tbody) return;
     tbody.innerHTML = '';
 
-    const search = (document.getElementById('bill-search')?.value || '').trim().toLowerCase();
-    const statusFilter = document.getElementById('bill-status-filter')?.value || '';
+    const search = (document.getElementById('bill-search')?.value || '').trim();
+    const statusEl = document.getElementById('bill-status-filter');
+    const statusFilters = window.AppSelect ? AppSelect.getValues(statusEl) : (statusEl?.value ? [statusEl.value] : []);
     const monthFilter = document.getElementById('bill-month-filter')?.value || '';
-
-    const filtered = allBills.filter((b) => {
-      if (statusFilter === 'UNPAID') {
-        if (b.status === 'PAID' || b.carried_to_bill_id) return false;
-      } else if (statusFilter && b.status !== statusFilter) {
-        return false;
-      }
-      if (search) {
-        const hay = `${b.bill_number} ${b.tenant_name || ''} ${b.property_name || ''}`.toLowerCase();
-        if (!hay.includes(search)) return false;
-      }
-      return true;
-    });
 
     const countEl = document.getElementById('bills-filter-count');
     if (countEl) {
       const monthTag = monthFilter ? formatShortMonth(monthFilter) : 'All Months';
-      countEl.textContent = (search || statusFilter)
-        ? `${filtered.length} of ${allBills.length} · ${monthTag}`
-        : `${filtered.length} ${filtered.length === 1 ? 'bill' : 'bills'} · ${monthTag}`;
+      countEl.textContent = `${billTotal} ${billTotal === 1 ? 'bill' : 'bills'} · ${monthTag}`;
     }
 
-    if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--text-muted);">${(search || statusFilter || monthFilter) ? 'No bills matching current filters.' : 'No bills found.'}</td></tr>`;
+    if (allBills.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--text-muted);">${(search || statusFilters.length > 0 || monthFilter) ? 'No bills matching current filters.' : 'No bills found.'}</td></tr>`;
+      App.renderPagination('bills-pagination', { total: 0 });
       return;
     }
 
-    for (const b of filtered) {
+    for (const b of allBills) {
       const balance = b.carried_to_bill_id ? 0 : Math.max(0, (b.total_amount || 0) - (b.paid_amount || 0));
       const carriedTag = b.carried_to_bill_id
         ? `<div style="font-size:0.74rem;color:var(--text-muted);margin-top:0.15rem;">→ ${escapeHtml(b.carried_to_bill_number || 'Next bill')}</div>`
@@ -628,6 +654,20 @@ var AppBills = window.AppBills = (() => {
       tbody.appendChild(tr);
     }
     App.refreshIcons();
+    App.renderPagination('bills-pagination', {
+      total: billTotal,
+      limit: billLimit,
+      offset: billOffset,
+      onPageChange: (page) => {
+        billOffset = (page - 1) * billLimit;
+        loadBills();
+      },
+      onLimitChange: (sz) => {
+        billLimit = sz;
+        billOffset = 0;
+        loadBills();
+      },
+    });
   }
 
   async function openNewBillModal() {
@@ -647,6 +687,7 @@ var AppBills = window.AppBills = (() => {
     document.getElementById('nb-extra').value = '0';
     document.getElementById('nb-extra-note').value = '';
     document.getElementById('nb-disc').value = '0';
+    document.getElementById('nb-issue').value = todayLocalISO();
     document.getElementById('nb-due').value = defaultCurrentMonthDueDate(cachedSettings);
     document.getElementById('nb-notes').value = '';
     await onNewBillTenantChange();
@@ -783,6 +824,7 @@ var AppBills = window.AppBills = (() => {
     const extra_charge = API.rupeesToPaise(document.getElementById('nb-extra').value);
     const extra_charge_note = document.getElementById('nb-extra-note').value.trim();
     const discount_amount = API.rupeesToPaise(document.getElementById('nb-disc').value);
+    const issue_date = document.getElementById('nb-issue').value;
     const due_date = document.getElementById('nb-due').value;
     const notes = document.getElementById('nb-notes').value.trim();
 
@@ -796,6 +838,7 @@ var AppBills = window.AppBills = (() => {
         tenant_id,
         property_id: t ? t.property_id : 0,
         billing_month,
+        issue_date,
         due_date,
         rent,
         maintenance_charge,
@@ -1008,6 +1051,10 @@ var AppBills = window.AppBills = (() => {
         </div>
         <div class="form-row">
           <div class="form-group">
+            <label class="form-label" for="bde-issue">Issue Date</label>
+            <input type="date" id="bde-issue" class="form-input" value="${escapeHtml((bill.issue_date || '').slice(0, 10))}">
+          </div>
+          <div class="form-group">
             <label class="form-label" for="bde-due">Due Date</label>
             <input type="date" id="bde-due" class="form-input" value="${escapeHtml((bill.due_date || '').slice(0, 10))}">
           </div>
@@ -1161,6 +1208,7 @@ var AppBills = window.AppBills = (() => {
       extra_charge_note: document.getElementById('bde-extra-note').value.trim(),
       previous_balance: API.rupeesToPaise(document.getElementById('bde-prev').value),
       discount_amount: API.rupeesToPaise(document.getElementById('bde-disc').value),
+      issue_date: document.getElementById('bde-issue').value,
       due_date: document.getElementById('bde-due').value,
       notes: document.getElementById('bde-notes').value.trim(),
     };
@@ -1462,6 +1510,8 @@ var AppBills = window.AppBills = (() => {
     clearMonthFilter,
     loadBills,
     renderBills,
+    onFilterChange,
+    onSearchInput,
     openNewBillModal,
     onNewBillTenantChange,
     recalcNewBillEB,

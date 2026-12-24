@@ -24,12 +24,14 @@ var AppExpenses = window.AppExpenses = (() => {
     if (!tbody) return;
     tbody.innerHTML = '';
 
-    const propFilter = document.getElementById('exp-prop-filter')?.value || '';
-    const catFilter = document.getElementById('exp-cat-filter')?.value || '';
+    const propEl = document.getElementById('exp-prop-filter');
+    const catEl = document.getElementById('exp-cat-filter');
+    const propFilters = window.AppSelect ? AppSelect.getValues(propEl) : (propEl?.value ? [propEl.value] : []);
+    const catFilters = window.AppSelect ? AppSelect.getValues(catEl) : (catEl?.value ? [catEl.value] : []);
 
     const filtered = expenses.filter((e) => {
-      if (propFilter && String(e.property_id || '') !== propFilter) return false;
-      if (catFilter && e.category !== catFilter) return false;
+      if (propFilters.length > 0 && !propFilters.includes(String(e.property_id || ''))) return false;
+      if (catFilters.length > 0 && !catFilters.includes(e.category)) return false;
       return true;
     });
 
@@ -136,5 +138,5 @@ var AppExpenses = window.AppExpenses = (() => {
     }
   }
 
-  return { init, loadExpenses, renderExpenses, openExpenseModal, saveExpense, deleteExpense };
+  return { init, loadExpenses, renderExpenses, onFilterChange, openExpenseModal, saveExpense, deleteExpense };
 })();

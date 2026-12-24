@@ -13,13 +13,15 @@ func (s *Server) handleTenants(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		includeInactive := r.URL.Query().Get("all") == "true"
+		search := r.URL.Query().Get("q")
+		propertyIDs := queries.ParseCSVInt64(r.URL.Query().Get("property_ids"))
 		limit, offset := parsePagination(r)
-		tenants, err := queries.GetTenantsList(s.GetDB(), includeInactive, limit, offset)
+		tenants, err := queries.GetTenantsFiltered(s.GetDB(), includeInactive, search, propertyIDs, limit, offset)
 		if err != nil {
 			sendInternalError(w, "get tenants", err)
 			return
 		}
-		total, err := queries.CountTenants(s.GetDB(), includeInactive)
+		total, err := queries.CountTenantsFiltered(s.GetDB(), includeInactive, search, propertyIDs)
 		if err != nil {
 			sendInternalError(w, "count tenants", err)
 			return

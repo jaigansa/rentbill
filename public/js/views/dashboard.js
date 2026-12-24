@@ -5,8 +5,8 @@ var AppDashboard = window.AppDashboard = (() => {
   let statsInterval = null;
   let dropdownListenersBound = false;
   let openDropdownKey = null;
-  let selectedMonth = 'ALL';
-  let selectedTenantId = 'ALL';
+  let selectedMonths = [];
+  let selectedTenantIds = [];
   let monthOptions = [];
   let tenantOptions = [];
   let cached = {
@@ -156,6 +156,7 @@ var AppDashboard = window.AppDashboard = (() => {
     if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     const isSame = openDropdownKey === kind;
     closeDropdowns();
+    if (window.AppSelect) AppSelect.closeMenu(false);
     if (isSame) return;
 
     openDropdownKey = kind;
@@ -173,6 +174,10 @@ var AppDashboard = window.AppDashboard = (() => {
           searchEl.focus();
         }
       }
+    }
+    const activeItem = wrap?.querySelector('.dash-dropdown-item.active');
+    if (activeItem && typeof activeItem.scrollIntoView === 'function') {
+      activeItem.scrollIntoView({ block: 'nearest' });
     }
   }
 
@@ -214,6 +219,24 @@ var AppDashboard = window.AppDashboard = (() => {
     }
   }
 
+  function buildCheckSvg() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '13');
+    svg.setAttribute('height', '13');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', 'M5 12.5l4.5 4.5L19 7.5');
+    svg.appendChild(path);
+    return svg;
+  }
+
   function buildDropdownItem({ value, label, sub = '', tag = '', active = false, onSelect }) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -221,6 +244,12 @@ var AppDashboard = window.AppDashboard = (() => {
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', active ? 'true' : 'false');
     btn.dataset.value = value;
+
+    const box = document.createElement('span');
+    box.className = 'rb-opt-box';
+    if (active) {
+      box.appendChild(buildCheckSvg());
+    }
 
     const main = document.createElement('span');
     main.className = 'dash-dropdown-item-main';
@@ -232,22 +261,16 @@ var AppDashboard = window.AppDashboard = (() => {
       main.appendChild(subEl);
     }
 
-    const right = document.createElement('span');
-    right.className = 'dash-dropdown-item-right';
+    btn.append(box, main);
     if (tag) {
+      const right = document.createElement('span');
+      right.className = 'dash-dropdown-item-right';
       const tagEl = document.createElement('span');
       tagEl.className = 'dash-dropdown-tag';
       tagEl.textContent = tag;
       right.appendChild(tagEl);
+      btn.appendChild(right);
     }
-    if (active) {
-      const chk = document.createElement('span');
-      chk.className = 'dash-dropdown-check';
-      chk.setAttribute('data-lucide', 'check');
-      right.appendChild(chk);
-    }
-
-    btn.append(main, right);
     btn.addEventListener('click', (e) => {
       if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
       onSelect(value);
@@ -255,20 +278,30 @@ var AppDashboard = window.AppDashboard = (() => {
     return btn;
   }
 
+  function formatFilterTriggerLabel(options, selectedValues, fallbackLabel) {
+    if (!selectedValues.length) return fallbackLabel;
+    const byVal = new Map();
+    for (const o of options) byVal.set(o.value, o.label);
+    const first = byVal.get(selectedValues[0]) || selectedValues[0];
+    if (selectedValues.length === 1) return first;
+    return `${first} +${selectedValues.length - 1}`;
+  }
+
   function renderMonthMenu() {
+    const wrapEl = document.getElementById('dash-month-dropdown');
     const labelEl = document.getElementById('dash-month-label');
     const menuEl = document.getElementById('dash-month-menu');
-    const selItem = monthOptions.find((o) => o.value === selectedMonth) || monthOptions[0];
-    if (labelEl && selItem) labelEl.textContent = selItem.label;
+    if (wrapEl) wrapEl.classList.toggle('has-filter', selectedMonths.length > 0);
+    if (labelEl) labelEl.textContent = formatFilterTriggerLabel(monthOptions, selectedMonths, 'All Months');
     if (!menuEl) return;
 
     menuEl.innerHTML = '';
     for (const opt of monthOptions) {
+      const isActive = opt.value === 'ALL' ? selectedMonths.length === 0 : selectedMonths.includes(opt.value);
       menuEl.appendChild(buildDropdownItem({
         ...opt,
-        active: opt.value === selectedMonth,
+        active: isActive,
         onSelect: (val) => {
-          closeDropdowns();
           onMonthChange(val);
         },
       }));
@@ -294,16 +327,15 @@ var AppDashboard = window.AppDashboard = (() => {
     }
 
     for (const opt of filtered) {
+      const isActive = opt.value === 'ALL' ? selectedTenantIds.length === 0 : selectedTenantIds.includes(opt.value);
       listEl.appendChild(buildDropdownItem({
         ...opt,
-        active: opt.value === String(selectedTenantId),
+        active: isActive,
         onSelect: (val) => {
-          closeDropdowns();
           onTenantChange(val);
         },
       }));
     }
-    if (window.App && typeof App.refreshIcons === 'function') App.refreshIcons();
   }
 
   function filterTenantMenu(query) {
@@ -311,12 +343,13 @@ var AppDashboard = window.AppDashboard = (() => {
   }
 
   function renderTenantMenu() {
+    const wrapEl = document.getElementById('dash-tenant-dropdown');
     const labelEl = document.getElementById('dash-tenant-label');
     const searchWrap = document.getElementById('dash-tenant-search-wrap');
-    const selItem = tenantOptions.find((o) => o.value === String(selectedTenantId)) || tenantOptions[0];
-    if (labelEl && selItem) labelEl.textContent = selItem.label;
+    if (wrapEl) wrapEl.classList.toggle('has-filter', selectedTenantIds.length > 0);
+    if (labelEl) labelEl.textContent = formatFilterTriggerLabel(tenantOptions, selectedTenantIds, 'All Tenants');
     if (searchWrap) searchWrap.style.display = tenantOptions.length > 7 ? 'block' : 'none';
-    renderTenantMenuItems('');
+    renderTenantMenuItems(document.getElementById('dash-tenant-search')?.value || '');
   }
 
   function syncFilters() {
@@ -331,9 +364,7 @@ var AppDashboard = window.AppDashboard = (() => {
     }
     const months = [...monthSet].sort((a, b) => b.localeCompare(a));
 
-    if (selectedMonth !== 'ALL' && !monthSet.has(selectedMonth)) {
-      selectedMonth = 'ALL';
-    }
+    selectedMonths = selectedMonths.filter((m) => monthSet.has(m));
 
     monthOptions = [{ value: 'ALL', label: 'All Months', tag: '' }];
     for (const ym of months) {
@@ -352,7 +383,7 @@ var AppDashboard = window.AppDashboard = (() => {
         el.textContent = opt.tag ? `${opt.label} (${opt.tag})` : opt.label;
         monthSel.appendChild(el);
       }
-      monthSel.value = selectedMonth;
+      monthSel.value = selectedMonths[0] || 'ALL';
     }
 
     const sortedTenants = [...cached.tenants].sort((a, b) => {
@@ -360,9 +391,8 @@ var AppDashboard = window.AppDashboard = (() => {
       return String(a.name || '').localeCompare(String(b.name || ''));
     });
 
-    if (selectedTenantId !== 'ALL' && !sortedTenants.some((t) => String(t.id) === String(selectedTenantId))) {
-      selectedTenantId = 'ALL';
-    }
+    const validTenantIds = new Set(sortedTenants.map((t) => String(t.id)));
+    selectedTenantIds = selectedTenantIds.filter((id) => validTenantIds.has(String(id)));
 
     tenantOptions = [{ value: 'ALL', label: 'All Tenants', sub: '', tag: '' }];
     for (const t of sortedTenants) {
@@ -383,7 +413,7 @@ var AppDashboard = window.AppDashboard = (() => {
         el.textContent = opt.tag ? `${opt.label} (${opt.tag})` : opt.label;
         tenantSel.appendChild(el);
       }
-      tenantSel.value = String(selectedTenantId);
+      tenantSel.value = selectedTenantIds[0] || 'ALL';
     }
 
     renderMonthMenu();
@@ -391,39 +421,55 @@ var AppDashboard = window.AppDashboard = (() => {
   }
 
   function onMonthChange(val) {
-    selectedMonth = val || 'ALL';
+    if (!val || val === 'ALL') {
+      selectedMonths = [];
+    } else {
+      const idx = selectedMonths.indexOf(val);
+      if (idx >= 0) selectedMonths.splice(idx, 1);
+      else selectedMonths.push(val);
+    }
     const monthSel = document.getElementById('dash-month-filter');
-    if (monthSel) monthSel.value = selectedMonth;
+    if (monthSel) monthSel.value = selectedMonths[0] || 'ALL';
     renderMonthMenu();
     renderAll();
   }
 
   function onTenantChange(val) {
-    selectedTenantId = val || 'ALL';
+    if (!val || val === 'ALL') {
+      selectedTenantIds = [];
+    } else {
+      const s = String(val);
+      const idx = selectedTenantIds.indexOf(s);
+      if (idx >= 0) selectedTenantIds.splice(idx, 1);
+      else selectedTenantIds.push(s);
+    }
     const tenantSel = document.getElementById('dash-tenant-filter');
-    if (tenantSel) tenantSel.value = String(selectedTenantId);
+    if (tenantSel) tenantSel.value = selectedTenantIds[0] || 'ALL';
     renderTenantMenu();
     renderAll();
   }
 
   function getScopedData() {
-    const tenant = selectedTenantId === 'ALL'
-      ? null
-      : (cached.tenants.find((t) => String(t.id) === String(selectedTenantId)) || null);
+    const selectedTenantSet = new Set(selectedTenantIds.map(String));
+    const selectedTenants = selectedTenantSet.size > 0
+      ? cached.tenants.filter((t) => selectedTenantSet.has(String(t.id)))
+      : [];
+    const singleTenant = selectedTenants.length === 1 ? selectedTenants[0] : null;
 
-    const tenantBills = tenant
-      ? cached.bills.filter((b) => b.tenant_id === tenant.id)
+    const tenantBills = selectedTenants.length > 0
+      ? cached.bills.filter((b) => selectedTenantSet.has(String(b.tenant_id)))
       : cached.bills;
 
-    const isAllMonths = selectedMonth === 'ALL';
+    const isAllMonths = selectedMonths.length === 0;
+    const selectedMonthSet = new Set(selectedMonths);
     const scopedBills = isAllMonths
       ? tenantBills
-      : tenantBills.filter((b) => b.billing_month === selectedMonth);
+      : tenantBills.filter((b) => selectedMonthSet.has(b.billing_month));
 
     const scopedBillIds = new Set(scopedBills.map((b) => b.id));
     const scopedPayments = cached.payments.filter((p) => scopedBillIds.has(p.bill_id));
 
-    return { tenant, isAllMonths, scopedBills, scopedPayments };
+    return { selectedTenants, singleTenant, isAllMonths, scopedBills, scopedPayments };
   }
 
   function renderAll() {
@@ -434,7 +480,7 @@ var AppDashboard = window.AppDashboard = (() => {
   }
 
   function renderKpis(scope) {
-    const { tenant, isAllMonths, scopedBills, scopedPayments } = scope;
+    const { selectedTenants, singleTenant, isAllMonths, scopedBills, scopedPayments } = scope;
 
     const netBilled = scopedBills.reduce((s, b) => s + billCharges(b), 0);
     const carriedIn = scopedBills.reduce((s, b) => s + (b.previous_balance || 0), 0);
@@ -443,7 +489,7 @@ var AppDashboard = window.AppDashboard = (() => {
     const openScoped = scopedBills.filter((b) => !b.carried_to_bill_id);
     let pendingAmt = openScoped.reduce((s, b) => s + billBalance(b), 0);
     if (isAllMonths) {
-      const openingOnlyTenants = tenant ? [tenant] : cached.tenants;
+      const openingOnlyTenants = selectedTenants.length > 0 ? selectedTenants : cached.tenants;
       for (const t of openingOnlyTenants) {
         if ((t.opening_arrear || 0) > 0 && !cached.bills.some((b) => b.tenant_id === t.id)) {
           pendingAmt += t.opening_arrear;
@@ -453,19 +499,25 @@ var AppDashboard = window.AppDashboard = (() => {
 
     const overdueBills = openScoped.filter((b) => b.status !== 'PAID' && isPastDue(b));
     const draftCount = openScoped.filter((b) => b.status === 'DRAFT').length;
-    const targetMonth = isAllMonths ? activeCycleYM() : selectedMonth;
-    const unbilledCount = getUnbilledTenantsForMonth(targetMonth, tenant).length;
+    const singleMonthMode = selectedMonths.length === 1;
+    const targetMonth = singleMonthMode ? selectedMonths[0] : activeCycleYM();
+    const unbilledList = singleTenant
+      ? getUnbilledTenantsForMonth(targetMonth, singleTenant)
+      : (selectedTenants.length > 0
+          ? selectedTenants.filter((t) => getUnbilledTenantsForMonth(targetMonth, t).length > 0)
+          : getUnbilledTenantsForMonth(targetMonth, null));
+    const unbilledCount = unbilledList.length;
 
     // 1. Billed
     document.getElementById('stat-billed-amt').textContent = API.formatINR(netBilled);
     const billedMeta = [`${scopedBills.length} ${scopedBills.length === 1 ? 'bill' : 'bills'}`];
-    if (!isAllMonths && carriedIn > 0) billedMeta.push(`+${API.formatINR(carriedIn)} prev bal`);
+    if (singleMonthMode && carriedIn > 0) billedMeta.push(`+${API.formatINR(carriedIn)} prev bal`);
     if (unbilledCount > 0) billedMeta.push(`${unbilledCount} unbilled (${formatShortMonth(targetMonth)})`);
     document.getElementById('stat-billed-sub').textContent = billedMeta.join(' · ');
 
     // 2. Received
     document.getElementById('stat-received-amt').textContent = API.formatINR(receivedAmt);
-    const denom = (!isAllMonths && carriedIn > 0) ? (netBilled + carriedIn) : netBilled;
+    const denom = (singleMonthMode && carriedIn > 0) ? (netBilled + carriedIn) : netBilled;
     const pct = denom > 0 ? Math.min(100, Math.round((receivedAmt / denom) * 100)) : 0;
     const barEl = document.getElementById('stat-received-bar');
     barEl.style.width = `${pct}%`;
@@ -494,14 +546,25 @@ var AppDashboard = window.AppDashboard = (() => {
     const fourthVal = document.getElementById('stat-fourth-val');
     const fourthSub = document.getElementById('stat-fourth-sub');
 
-    if (tenant) {
+    if (singleTenant) {
       fourthLabel.textContent = 'Monthly Rent + Deposit';
-      fourthVal.textContent = API.formatINR(effectiveRent(tenant));
+      fourthVal.textContent = API.formatINR(effectiveRent(singleTenant));
       fourthVal.className = 'stat-value amount-inr';
-      const tCredits = cached.creditNotes.filter((c) => c.tenant_id === tenant.id);
+      const tCredits = cached.creditNotes.filter((c) => c.tenant_id === singleTenant.id);
       const tCredAmt = tCredits.reduce((s, c) => s + (c.amount || 0), 0);
-      fourthSub.textContent = `Deposit ${API.formatINR(tenant.security_deposit || 0)}` +
+      fourthSub.textContent = `Deposit ${API.formatINR(singleTenant.security_deposit || 0)}` +
         (tCredAmt > 0 ? ` · Credit ${API.formatINR(tCredAmt)}` : '');
+    } else if (selectedTenants.length > 1) {
+      const selSet = new Set(selectedTenants.map((t) => t.id));
+      const totalRent = selectedTenants.reduce((s, t) => s + effectiveRent(t), 0);
+      const totalDep = selectedTenants.reduce((s, t) => s + (t.security_deposit || 0), 0);
+      const selCredits = cached.creditNotes.filter((c) => selSet.has(c.tenant_id));
+      const selCredAmt = selCredits.reduce((s, c) => s + (c.amount || 0), 0);
+      fourthLabel.textContent = 'Selected Tenants';
+      fourthVal.textContent = String(selectedTenants.length);
+      fourthVal.className = 'stat-value';
+      fourthSub.textContent = `Rent ${API.formatINR(totalRent)} · Dep ${API.formatINR(totalDep)}` +
+        (selCredAmt > 0 ? ` · Credit ${API.formatINR(selCredAmt)}` : '');
     } else {
       fourthLabel.textContent = 'Active Tenants';
       fourthVal.textContent = String(cached.activeTenants.length);

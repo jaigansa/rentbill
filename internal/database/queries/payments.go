@@ -145,14 +145,7 @@ func GetAllPayments(db *database.DB, limit, offset int) ([]*database.Payment, er
 		SELECT id, bill_id, amount, payment_date, payment_method, reference_no, notes, created_at, deleted_at
 		FROM payments WHERE deleted_at IS NULL
 		ORDER BY payment_date DESC, created_at DESC`
-	if limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, limit)
-	}
-	if offset > 0 {
-		query += ` OFFSET ?`
-		args = append(args, offset)
-	}
+	appendPaginationClause(&query, &args, limit, offset)
 
 	rows, err := db.Query(query, args...)
 	if err != nil {

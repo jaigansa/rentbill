@@ -53,22 +53,37 @@ func CreateExpense(db *database.DB, propertyID *int64, title, category string, a
 
 // GetExpenses returns all non-deleted expenses, with optional limit/offset pagination.
 func GetExpenses(db *database.DB, limit, offset int) ([]*database.Expense, error) {
-	args := []interface{}{}
+	return GetExpensesFiltered(db, nil, nil, limit, offset)
+}
+
+func buildExpensesFilterWhere(propertyIDs []int64, categories []string) (string, []interface{}) {
+	conds := []string{`e.deleted_at IS NULL`}
+	var args []interface{}
+	if len(propertyIDs) > 0 {
+		conds = append(conds, `e.property_id IN (`+sqlInPlaceholders(len(propertyIDs))+`)`)
+		for _, pid := range propertyIDs {
+			args = append(args, pid)
+		}
+	}
+	if len(categories) > 0 {
+		conds = append(conds, `e.category IN (`+sqlInPlaceholders(len(categories))+`)`)
+		for _, cat := range categories {
+			args = append(args, cat)
+		}
+	}
+	return ` WHERE ` + strings.Join(conds, ` AND `), args
+}
+
+// GetExpensesFiltered returns non-deleted expenses filtered by property IDs and categories with pagination.
+func GetExpensesFiltered(db *database.DB, propertyIDs []int64, categories []string, limit, offset int) ([]*database.Expense, error) {
+	where, args := buildExpensesFilterWhere(propertyIDs, categories)
 	query := `
 		SELECT e.id, e.property_id, COALESCE(p.name, ''), e.title, e.category, e.amount,
 			e.expense_date, e.paid_to, e.payment_method, e.notes, e.created_at, e.deleted_at
 		FROM expenses e
-		LEFT JOIN properties p ON e.property_id = p.id
-		WHERE e.deleted_at IS NULL
+		LEFT JOIN properties p ON e.property_id = p.id` + where + `
 		ORDER BY e.expense_date DESC, e.created_at DESC`
-	if limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, limit)
-	}
-	if offset > 0 {
-		query += ` OFFSET ?`
-		args = append(args, offset)
-	}
+	appendPaginationClause(&query, &args, limit, offset)
 	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -88,8 +103,14 @@ func GetExpenses(db *database.DB, limit, offset int) ([]*database.Expense, error
 
 // CountExpenses returns the total count of non-deleted expenses.
 func CountExpenses(db *database.DB) (int, error) {
+	return CountExpensesFiltered(db, nil, nil)
+}
+
+// CountExpensesFiltered returns the count of non-deleted expenses matching property IDs and categories.
+func CountExpensesFiltered(db *database.DB, propertyIDs []int64, categories []string) (int, error) {
+	where, args := buildExpensesFilterWhere(propertyIDs, categories)
 	var count int
-	err := db.QueryRow(`SELECT COUNT(*) FROM expenses WHERE deleted_at IS NULL`).Scan(&count)
+	err := db.QueryRow(`SELECT COUNT(*) FROM expenses e`+where, args...).Scan(&count)
 	return count, err
 }
 

@@ -44,14 +44,7 @@ func GetAllProperties(db *database.DB, limit, offset int) ([]*database.Property,
 		SELECT id, name, address, default_rent, created_at
 		FROM properties
 		ORDER BY name ASC`
-	if limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, limit)
-	}
-	if offset > 0 {
-		query += ` OFFSET ?`
-		args = append(args, offset)
-	}
+	appendPaginationClause(&query, &args, limit, offset)
 	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err

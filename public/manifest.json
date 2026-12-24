@@ -4,8 +4,8 @@
   "description": "Monthly Rent Billing & Accounting (INR only)",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#0f172a",
+  "background_color": "#f7f8f3",
+  "theme_color": "#102a33",
   "orientation": "any",
   "icons": [
     {

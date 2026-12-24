@@ -18,13 +18,15 @@ func (s *Server) handleBills(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		billingMonth := r.URL.Query().Get("month")
+		search := r.URL.Query().Get("q")
+		statuses := queries.ParseCSVStrings(r.URL.Query().Get("statuses"))
 		limit, offset := parsePagination(r)
-		bills, err := queries.GetAllBills(s.GetDB(), billingMonth, limit, offset)
+		bills, err := queries.GetBillsFiltered(s.GetDB(), billingMonth, search, statuses, limit, offset)
 		if err != nil {
 			sendInternalError(w, "get bills", err)
 			return
 		}
-		total, err := queries.CountAllBills(s.GetDB(), billingMonth)
+		total, err := queries.CountBillsFiltered(s.GetDB(), billingMonth, search, statuses)
 		if err != nil {
 			sendInternalError(w, "count bills", err)
 			return
@@ -105,6 +107,7 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 			ExtraChargeNote   *string   `json:"extra_charge_note"`
 			PreviousBalance   *int64    `json:"previous_balance"`
 			DiscountAmount    *int64    `json:"discount_amount"`
+			IssueDate         string    `json:"issue_date"`
 			DueDate           string    `json:"due_date"`
 			Notes             string    `json:"notes"`
 		}
@@ -191,7 +194,7 @@ func (s *Server) handleBillDetail(w http.ResponseWriter, r *http.Request) {
 		if req.ExtraChargeNote != nil {
 			util.ExtraChargeNote = *req.ExtraChargeNote
 		}
-		bill, err := queries.UpdateBill(s.GetDB(), id, rent, prev, disc, dueDate, req.Notes, util)
+		bill, err := queries.UpdateBillWithIssueDate(s.GetDB(), id, rent, prev, disc, req.IssueDate, dueDate, req.Notes, util)
 		if err != nil {
 			sendDBError(w, err)
 			return
@@ -243,8 +246,9 @@ func (s *Server) handleBatchCreateBills(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Month   string                    `json:"month"`
-		Entries []database.BatchBillEntry `json:"entries"`
+		Month     string                    `json:"month"`
+		IssueDate string                    `json:"issue_date"`
+		Entries   []database.BatchBillEntry `json:"entries"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		sendError(w, http.StatusBadRequest, "invalid json")
@@ -255,7 +259,7 @@ func (s *Server) handleBatchCreateBills(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	created, skipped, err := queries.BatchCreateMonthlyBills(s.GetDB(), req.Month, req.Entries)
+	created, skipped, err := queries.BatchCreateMonthlyBillsWithIssueDate(s.GetDB(), req.Month, req.IssueDate, req.Entries)
 	if err != nil {
 		sendDBError(w, err)
 		return

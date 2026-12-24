@@ -62,6 +62,17 @@ func ValidateBillingMonth(month string) error {
 	return nil
 }
 
+func validateDateYYYYMMDD(field, val string) (string, error) {
+	trimmed := strings.TrimSpace(val)
+	if len(trimmed) != 10 {
+		return "", fmt.Errorf("invalid %s: must be YYYY-MM-DD", field)
+	}
+	if _, err := time.Parse("2006-01-02", trimmed); err != nil {
+		return "", fmt.Errorf("invalid %s: must be YYYY-MM-DD", field)
+	}
+	return trimmed, nil
+}
+
 type utilitySettings struct {
 	ebRate     int64 // paise per unit
 	waterMode  string
@@ -237,9 +248,19 @@ func CreateBillWithUtilities(db *database.DB, tenantID, propertyID int64, billin
 
 	if strings.TrimSpace(issueDate) == "" {
 		issueDate = time.Now().Format("2006-01-02")
+	} else {
+		var err error
+		if issueDate, err = validateDateYYYYMMDD("issue_date", issueDate); err != nil {
+			return nil, err
+		}
 	}
 	if strings.TrimSpace(dueDate) == "" {
 		dueDate = computeDueDate(tx, issueDate)
+	} else {
+		var err error
+		if dueDate, err = validateDateYYYYMMDD("due_date", dueDate); err != nil {
+			return nil, err
+		}
 	}
 
 	var priorBillIDs []int64
@@ -306,23 +327,54 @@ func updateTenantReadingsInTx(dbtx dbTx, tenantID int64, u database.UtilityCharg
 // GetAllBills returns all non-deleted bills, optionally filtered by month,
 // with optional limit/offset pagination.
 func GetAllBills(db *database.DB, billingMonth string, limit, offset int) ([]*database.Bill, error) {
-	args := []interface{}{billingMonth, billingMonth}
+	return GetBillsFiltered(db, billingMonth, "", nil, limit, offset)
+}
+
+func buildBillsFilterWhere(billingMonth, search string, statuses []string) (string, []interface{}) {
+	conds := []string{`b.deleted_at IS NULL`}
+	var args []interface{}
+	if m := strings.TrimSpace(billingMonth); m != "" {
+		conds = append(conds, `b.billing_month = ?`)
+		args = append(args, m)
+	}
+	if q := strings.TrimSpace(search); q != "" {
+		like := `%` + strings.ToLower(q) + `%`
+		conds = append(conds, `(LOWER(b.bill_number) LIKE ? OR LOWER(COALESCE(t.name, '')) LIKE ? OR LOWER(COALESCE(p.name, '')) LIKE ?)`)
+		args = append(args, like, like, like)
+	}
+	if len(statuses) > 0 {
+		var statusConds []string
+		var exact []string
+		for _, st := range statuses {
+			if st == "UNPAID" {
+				statusConds = append(statusConds, `(b.status != 'PAID' AND b.carried_to_bill_id IS NULL)`)
+			} else {
+				exact = append(exact, st)
+			}
+		}
+		if len(exact) > 0 {
+			statusConds = append(statusConds, `b.status IN (`+sqlInPlaceholders(len(exact))+`)`)
+			for _, st := range exact {
+				args = append(args, st)
+			}
+		}
+		if len(statusConds) > 0 {
+			conds = append(conds, `(`+strings.Join(statusConds, ` OR `)+`)`)
+		}
+	}
+	return ` WHERE ` + strings.Join(conds, ` AND `), args
+}
+
+// GetBillsFiltered returns non-deleted bills filtered by month, search query, and statuses with pagination.
+func GetBillsFiltered(db *database.DB, billingMonth, search string, statuses []string, limit, offset int) ([]*database.Bill, error) {
+	where, args := buildBillsFilterWhere(billingMonth, search, statuses)
 	query := `SELECT ` + billSelectCols + `
 		FROM bills b
 		LEFT JOIN tenants t ON b.tenant_id = t.id
 		LEFT JOIN properties p ON b.property_id = p.id
-		LEFT JOIN bills cb ON b.carried_to_bill_id = cb.id AND cb.deleted_at IS NULL
-		WHERE b.deleted_at IS NULL
-			AND (? = '' OR b.billing_month = ?)
+		LEFT JOIN bills cb ON b.carried_to_bill_id = cb.id AND cb.deleted_at IS NULL` + where + `
 		ORDER BY b.billing_month DESC, b.created_at DESC`
-	if limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, limit)
-	}
-	if offset > 0 {
-		query += ` OFFSET ?`
-		args = append(args, offset)
-	}
+	appendPaginationClause(&query, &args, limit, offset)
 
 	rows, err := db.Query(query, args...)
 	if err != nil {
@@ -343,10 +395,18 @@ func GetAllBills(db *database.DB, billingMonth string, limit, offset int) ([]*da
 
 // CountAllBills returns the total count of non-deleted bills, optionally filtered by month.
 func CountAllBills(db *database.DB, billingMonth string) (int, error) {
+	return CountBillsFiltered(db, billingMonth, "", nil)
+}
+
+// CountBillsFiltered returns the count of non-deleted bills matching month, search query, and statuses.
+func CountBillsFiltered(db *database.DB, billingMonth, search string, statuses []string) (int, error) {
+	where, args := buildBillsFilterWhere(billingMonth, search, statuses)
+	query := `SELECT COUNT(*)
+		FROM bills b
+		LEFT JOIN tenants t ON b.tenant_id = t.id
+		LEFT JOIN properties p ON b.property_id = p.id` + where
 	var count int
-	err := db.QueryRow(`SELECT COUNT(*) FROM bills b
-		WHERE b.deleted_at IS NULL AND (? = '' OR b.billing_month = ?)`,
-		billingMonth, billingMonth).Scan(&count)
+	err := db.QueryRow(query, args...).Scan(&count)
 	return count, err
 }
 
@@ -419,8 +479,25 @@ func HasVacateBillForMonth(dbtx dbTx, tenantID int64, billingMonth string) (bool
 
 // UpdateBill updates bill fields (including EB & water) and recalculates total_amount, status, and carry chain.
 func UpdateBill(db *database.DB, id int64, rent, previousBalance, discountAmount int64, dueDate, notes string, util database.UtilityCharges) (*database.Bill, error) {
+	return UpdateBillWithIssueDate(db, id, rent, previousBalance, discountAmount, "", dueDate, notes, util)
+}
+
+// UpdateBillWithIssueDate updates bill fields including an optional manual issueDate (YYYY-MM-DD).
+func UpdateBillWithIssueDate(db *database.DB, id int64, rent, previousBalance, discountAmount int64, issueDate, dueDate, notes string, util database.UtilityCharges) (*database.Bill, error) {
 	if rent < 0 || discountAmount < 0 {
 		return nil, fmt.Errorf("rent and discount cannot be negative")
+	}
+	if strings.TrimSpace(issueDate) != "" {
+		var err error
+		if issueDate, err = validateDateYYYYMMDD("issue_date", issueDate); err != nil {
+			return nil, err
+		}
+	}
+	if strings.TrimSpace(dueDate) != "" {
+		var err error
+		if dueDate, err = validateDateYYYYMMDD("due_date", dueDate); err != nil {
+			return nil, err
+		}
 	}
 
 	tx, err := db.Begin()
@@ -431,8 +508,12 @@ func UpdateBill(db *database.DB, id int64, rent, previousBalance, discountAmount
 
 	var tenantID int64
 	var depositAdjFloat float64
-	if err := tx.QueryRow(`SELECT tenant_id, COALESCE(deposit_adjusted, 0) FROM bills WHERE id = ? AND deleted_at IS NULL`, id).Scan(&tenantID, &depositAdjFloat); err != nil {
+	var existingIssueDate string
+	if err := tx.QueryRow(`SELECT tenant_id, COALESCE(deposit_adjusted, 0), issue_date FROM bills WHERE id = ? AND deleted_at IS NULL`, id).Scan(&tenantID, &depositAdjFloat, &existingIssueDate); err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(issueDate) == "" {
+		issueDate = existingIssueDate
 	}
 	depositAdjusted := PaiseFromFloat(depositAdjFloat)
 
@@ -454,14 +535,14 @@ func UpdateBill(db *database.DB, id int64, rent, previousBalance, discountAmount
 			water_mode = ?, water_prev_reading = ?, water_curr_reading = ?, water_units = ?, water_rate = ?, water_amount = ?,
 			extra_charge = ?, extra_charge_note = ?,
 			previous_balance = ?, discount_amount = ?, total_amount = ?,
-			due_date = ?, notes = ?, updated_at = ?
+			issue_date = ?, due_date = ?, notes = ?, updated_at = ?
 		WHERE id = ? AND deleted_at IS NULL`,
 		FloatFromPaise(rent), FloatFromPaise(normUtil.MaintenanceCharge),
 		normUtil.EBPrevReading, normUtil.EBCurrReading, normUtil.EBUnits, FloatFromPaise(normUtil.EBRate), FloatFromPaise(normUtil.EBAmount),
 		normUtil.WaterMode, normUtil.WaterPrevReading, normUtil.WaterCurrReading, normUtil.WaterUnits, FloatFromPaise(normUtil.WaterRate), FloatFromPaise(normUtil.WaterAmount),
 		FloatFromPaise(normUtil.ExtraCharge), normUtil.ExtraChargeNote,
 		FloatFromPaise(previousBalance), FloatFromPaise(discountAmount), FloatFromPaise(totalAmount),
-		strings.TrimSpace(dueDate), strings.TrimSpace(notes), now, id,
+		issueDate, strings.TrimSpace(dueDate), strings.TrimSpace(notes), now, id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("update bill: %w", err)
@@ -688,8 +769,21 @@ func resolveTenantLastReadings(dbtx dbTx, tenantID int64, fallbackEB, fallbackWa
 // Idempotent: skips tenants already billed that month.
 // Computes EB unit charges, Water (unit or fixed), and carries unpaid arrears.
 func BatchCreateMonthlyBills(db *database.DB, month string, entries []database.BatchBillEntry) (created []*database.Bill, skipped []int64, err error) {
+	return BatchCreateMonthlyBillsWithIssueDate(db, month, "", entries)
+}
+
+// BatchCreateMonthlyBillsWithIssueDate creates monthly bills using an optional manual issueDate (YYYY-MM-DD).
+func BatchCreateMonthlyBillsWithIssueDate(db *database.DB, month, issueDate string, entries []database.BatchBillEntry) (created []*database.Bill, skipped []int64, err error) {
 	if err := ValidateBillingMonth(month); err != nil {
 		return nil, nil, err
+	}
+	if strings.TrimSpace(issueDate) == "" {
+		issueDate = time.Now().Format("2006-01-02")
+	} else {
+		issueDate, err = validateDateYYYYMMDD("issue_date", issueDate)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	tx, err := db.Begin()
@@ -699,7 +793,6 @@ func BatchCreateMonthlyBills(db *database.DB, month string, entries []database.B
 	defer tx.Rollback()
 
 	cfg := loadUtilitySettings(tx)
-	issueDate := time.Now().Format("2006-01-02")
 	dueDate := computeDueDate(tx, issueDate)
 	created = make([]*database.Bill, 0)
 	skipped = make([]int64, 0)

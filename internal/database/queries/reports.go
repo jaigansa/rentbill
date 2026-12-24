@@ -2,6 +2,7 @@ package queries
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"rentbill/internal/database"
@@ -98,11 +99,49 @@ func GetDashboardSummary(db *database.DB) (*database.DashboardSummary, error) {
 	return &summary, nil
 }
 
-// GetReportSummary returns the dashboard summary plus monthly and category breakdowns.
+// GetReportSummary returns the dashboard summary plus monthly and category breakdowns (all-time).
 func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
+	return GetReportSummaryFiltered(db, "", "")
+}
+
+// GetReportSummaryFiltered returns financial summary, monthly breakdown, and category/method totals
+// optionally bounded to an inclusive YYYY-MM-DD date range [fromDate, toDate].
+func GetReportSummaryFiltered(db *database.DB, fromDate, toDate string) (*database.ReportSummary, error) {
+	fromDate = strings.TrimSpace(fromDate)
+	toDate = strings.TrimSpace(toDate)
+	if fromDate != "" {
+		if _, err := time.Parse("2006-01-02", fromDate); err != nil {
+			return nil, fmt.Errorf("invalid from date (YYYY-MM-DD required)")
+		}
+	}
+	if toDate != "" {
+		if _, err := time.Parse("2006-01-02", toDate); err != nil {
+			return nil, fmt.Errorf("invalid to date (YYYY-MM-DD required)")
+		}
+	}
+	if fromDate != "" && toDate != "" && fromDate > toDate {
+		return nil, fmt.Errorf("invalid date range: from date cannot be after to date")
+	}
+
 	dash, err := GetDashboardSummary(db)
 	if err != nil {
 		return nil, err
+	}
+
+	payCond, payArgs := buildDateRangeClause("substr(payment_date, 1, 10)", fromDate, toDate)
+	expCond, expArgs := buildDateRangeClause("substr(expense_date, 1, 10)", fromDate, toDate)
+
+	if fromDate != "" || toDate != "" {
+		var collected, expenses float64
+		if err := db.QueryRow(`SELECT COALESCE(SUM(amount), 0) FROM payments WHERE deleted_at IS NULL`+payCond, payArgs...).Scan(&collected); err != nil {
+			return nil, fmt.Errorf("filtered collected: %w", err)
+		}
+		if err := db.QueryRow(`SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE deleted_at IS NULL`+expCond, expArgs...).Scan(&expenses); err != nil {
+			return nil, fmt.Errorf("filtered expenses: %w", err)
+		}
+		dash.TotalCollected = PaiseFromFloat(collected)
+		dash.TotalExpenses = PaiseFromFloat(expenses)
+		dash.NetIncome = dash.TotalCollected - dash.TotalExpenses
 	}
 
 	rep := &database.ReportSummary{
@@ -112,23 +151,46 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 		CollectionByMethod: make([]database.MethodTotal, 0),
 	}
 
-	// Monthly breakdown across recent months (union of bill, payment, and expense months).
-	rows, err := db.Query(`
+	fromMonth, toMonth := "", ""
+	if fromDate != "" {
+		fromMonth = fromDate[:7]
+	}
+	if toDate != "" {
+		toMonth = toDate[:7]
+	}
+	billMonthCond, billMonthArgs := buildDateRangeClause("billing_month", fromMonth, toMonth)
+	monthFilterCond, monthFilterArgs := buildDateRangeClause("m", fromMonth, toMonth)
+	limitClause := "LIMIT 60"
+	if fromDate != "" || toDate != "" {
+		limitClause = ""
+	}
+
+	// Monthly breakdown across months (union of bill, payment, and expense months).
+	monthlySQL := `
 		WITH months AS (
-			SELECT billing_month AS m FROM bills WHERE deleted_at IS NULL
+			SELECT billing_month AS m FROM bills WHERE deleted_at IS NULL` + billMonthCond + `
 			UNION
-			SELECT substr(payment_date, 1, 7) AS m FROM payments WHERE deleted_at IS NULL
+			SELECT substr(payment_date, 1, 7) AS m FROM payments WHERE deleted_at IS NULL` + payCond + `
 			UNION
-			SELECT substr(expense_date, 1, 7) AS m FROM expenses WHERE deleted_at IS NULL
+			SELECT substr(expense_date, 1, 7) AS m FROM expenses WHERE deleted_at IS NULL` + expCond + `
 		)
 		SELECT m,
 			COALESCE((SELECT SUM(rent + COALESCE(maintenance_charge, 0) + eb_amount + water_amount + COALESCE(extra_charge, 0) - discount_amount) FROM bills WHERE deleted_at IS NULL AND billing_month = months.m), 0),
-			COALESCE((SELECT SUM(amount) FROM payments WHERE deleted_at IS NULL AND substr(payment_date, 1, 7) = months.m), 0),
-			COALESCE((SELECT SUM(amount) FROM expenses WHERE deleted_at IS NULL AND substr(expense_date, 1, 7) = months.m), 0)
+			COALESCE((SELECT SUM(amount) FROM payments WHERE deleted_at IS NULL AND substr(payment_date, 1, 7) = months.m` + payCond + `), 0),
+			COALESCE((SELECT SUM(amount) FROM expenses WHERE deleted_at IS NULL AND substr(expense_date, 1, 7) = months.m` + expCond + `), 0)
 		FROM months
-		WHERE m != ''
-		ORDER BY m DESC
-		LIMIT 12`)
+		WHERE m != ''` + monthFilterCond + `
+		ORDER BY m DESC ` + limitClause
+
+	var monthlyArgs []interface{}
+	monthlyArgs = append(monthlyArgs, billMonthArgs...)
+	monthlyArgs = append(monthlyArgs, payArgs...)
+	monthlyArgs = append(monthlyArgs, expArgs...)
+	monthlyArgs = append(monthlyArgs, payArgs...)
+	monthlyArgs = append(monthlyArgs, expArgs...)
+	monthlyArgs = append(monthlyArgs, monthFilterArgs...)
+
+	rows, err := db.Query(monthlySQL, monthlyArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("monthly breakdown: %w", err)
 	}
@@ -153,9 +215,9 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 	// Expenses by category.
 	catRows, err := db.Query(`
 		SELECT category, COALESCE(SUM(amount), 0)
-		FROM expenses WHERE deleted_at IS NULL
+		FROM expenses WHERE deleted_at IS NULL`+expCond+`
 		GROUP BY category
-		ORDER BY SUM(amount) DESC`)
+		ORDER BY SUM(amount) DESC`, expArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("expense by category: %w", err)
 	}
@@ -176,9 +238,9 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 	// Collections by payment method.
 	methRows, err := db.Query(`
 		SELECT payment_method, COALESCE(SUM(amount), 0)
-		FROM payments WHERE deleted_at IS NULL
+		FROM payments WHERE deleted_at IS NULL`+payCond+`
 		GROUP BY payment_method
-		ORDER BY SUM(amount) DESC`)
+		ORDER BY SUM(amount) DESC`, payArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("collection by method: %w", err)
 	}
@@ -202,7 +264,12 @@ func GetReportSummary(db *database.DB) (*database.ReportSummary, error) {
 // GetReportAging returns tenant-wise outstanding amounts bucketed by days overdue,
 // with optional limit/offset pagination.
 func GetReportAging(db *database.DB, limit, offset int) ([]*database.AgingEntry, error) {
-	args := []interface{}{}
+	entries, _, err := GetReportAgingWithTotal(db, limit, offset)
+	return entries, err
+}
+
+// GetReportAgingWithTotal returns paginated tenant-wise aging entries plus total matching tenant count.
+func GetReportAgingWithTotal(db *database.DB, limit, offset int) ([]*database.AgingEntry, int, error) {
 	query := `
 		SELECT t.id, t.name, COALESCE(p.name, ''), b.due_date, (b.total_amount - b.paid_amount)
 		FROM bills b
@@ -210,20 +277,12 @@ func GetReportAging(db *database.DB, limit, offset int) ([]*database.AgingEntry,
 		LEFT JOIN properties p ON t.property_id = p.id
 		WHERE b.deleted_at IS NULL
 			AND b.carried_to_bill_id IS NULL
-			AND b.total_amount > b.paid_amount`
-	if limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, limit)
-	}
-	if offset > 0 {
-		query += ` OFFSET ?`
-		args = append(args, offset)
-	}
-	query += ` ORDER BY t.name ASC, b.due_date ASC`
+			AND b.total_amount > b.paid_amount
+		ORDER BY t.name ASC, b.due_date ASC`
 
-	rows, err := db.Query(query, args...)
+	rows, err := db.Query(query)
 	if err != nil {
-		return nil, fmt.Errorf("aging query: %w", err)
+		return nil, 0, fmt.Errorf("aging query: %w", err)
 	}
 	defer rows.Close()
 
@@ -236,7 +295,7 @@ func GetReportAging(db *database.DB, limit, offset int) ([]*database.AgingEntry,
 		var tName, pName, dueDate string
 		var unpaid float64
 		if err := rows.Scan(&tid, &tName, &pName, &dueDate, &unpaid); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		entry, ok := byTenant[tid]
 		if !ok {
@@ -268,12 +327,39 @@ func GetReportAging(db *database.DB, limit, offset int) ([]*database.AgingEntry,
 		entry.TotalOutstanding += unpaidPaise
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
-	entries := make([]*database.AgingEntry, 0, len(order))
-	for _, tid := range order {
+	totalCount := len(order)
+	start := 0
+	if offset > 0 {
+		start = offset
+		if start > totalCount {
+			start = totalCount
+		}
+	}
+	end := totalCount
+	if limit > 0 && start+limit < end {
+		end = start + limit
+	}
+
+	entries := make([]*database.AgingEntry, 0, end-start)
+	for _, tid := range order[start:end] {
 		entries = append(entries, byTenant[tid])
 	}
-	return entries, nil
+	return entries, totalCount, nil
+}
+
+func buildDateRangeClause(expr, fromVal, toVal string) (string, []interface{}) {
+	var clauses string
+	var args []interface{}
+	if fromVal != "" {
+		clauses += " AND " + expr + " >= ?"
+		args = append(args, fromVal)
+	}
+	if toVal != "" {
+		clauses += " AND " + expr + " <= ?"
+		args = append(args, toVal)
+	}
+	return clauses, args
 }

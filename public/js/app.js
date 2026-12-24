@@ -38,7 +38,7 @@ var App = window.App = (() => {
     bills: 'Bills',
     expenses: 'Expenses',
     'credit-notes': 'Credit Notes',
-    reports: 'Reports & Backup',
+    reports: 'Reports',
     settings: 'Settings',
   };
 
@@ -220,7 +220,7 @@ var App = window.App = (() => {
         closeRowMenu();
         return;
       }
-      if (document.querySelector('#bd-footer .bd-menu-wrap.open, .dash-dropdown.open')) {
+      if (document.querySelector('#bd-footer .bd-menu-wrap.open, .dash-dropdown.open, .rb-select.open')) {
         return;
       }
       const openModals = document.querySelectorAll('.modal-overlay.open');
@@ -282,6 +282,7 @@ var App = window.App = (() => {
       tabId = 'dashboard';
     }
     closeRowMenu();
+    if (window.AppSelect) AppSelect.closeMenu(false);
     currentTab = tabId;
     localStorage.setItem('rb_active_tab', tabId);
     if (window.location.hash !== '#' + tabId) {
@@ -348,6 +349,7 @@ var App = window.App = (() => {
   }
 
   function closeModal(id) {
+    if (window.AppSelect) AppSelect.closeMenu(false);
     const el = document.getElementById(id);
     if (el) el.classList.remove('open');
   }
@@ -411,6 +413,89 @@ var App = window.App = (() => {
     if (window.lucide) lucide.createIcons();
   }
 
+  function renderPagination(containerId, { total = 0, limit = 20, offset = 0, onPageChange, onLimitChange } = {}) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = '';
+
+    if (total <= 0) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'flex';
+
+    const safeLimit = limit > 0 ? limit : 20;
+    const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+    const currentPage = Math.min(totalPages, Math.max(1, Math.floor(offset / safeLimit) + 1));
+    const startIdx = (currentPage - 1) * safeLimit + 1;
+    const endIdx = Math.min(total, currentPage * safeLimit);
+
+    const info = document.createElement('div');
+    info.className = 'pagination-info';
+    info.textContent = `Showing ${startIdx}–${endIdx} of ${total}`;
+
+    const controls = document.createElement('div');
+    controls.className = 'pagination-controls';
+
+    if (typeof onLimitChange === 'function') {
+      const sizeWrap = document.createElement('label');
+      sizeWrap.className = 'pagination-size-wrap';
+      const sizeLbl = document.createElement('span');
+      sizeLbl.textContent = 'Rows';
+      const sizeSel = document.createElement('select');
+      sizeSel.className = 'rb-page-size-select';
+      sizeSel.setAttribute('aria-label', 'Rows per page');
+      for (const sz of [10, 20, 50, 100]) {
+        const opt = document.createElement('option');
+        opt.value = String(sz);
+        opt.textContent = String(sz);
+        if (sz === safeLimit) opt.selected = true;
+        sizeSel.appendChild(opt);
+      }
+      sizeSel.addEventListener('change', () => onLimitChange(parseInt(sizeSel.value, 10) || 20));
+      sizeWrap.append(sizeLbl, sizeSel);
+      controls.appendChild(sizeWrap);
+    }
+
+    if (totalPages > 1) {
+      const navGroup = document.createElement('div');
+      navGroup.className = 'pagination-pages';
+
+      const mkBtn = (label, targetPage, { active = false, disabled = false } = {}) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'page-btn' + (active ? ' active' : '');
+        btn.textContent = label;
+        btn.disabled = disabled;
+        if (!disabled && !active) {
+          btn.addEventListener('click', () => onPageChange(targetPage));
+        }
+        return btn;
+      };
+
+      navGroup.appendChild(mkBtn('Prev', currentPage - 1, { disabled: currentPage <= 1 }));
+
+      const pages = new Set([1, totalPages, currentPage - 1, currentPage, currentPage + 1]);
+      const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+      let prev = 0;
+      for (const p of sorted) {
+        if (prev && p - prev > 1) {
+          const dots = document.createElement('span');
+          dots.className = 'pagination-ellipsis';
+          dots.textContent = '…';
+          navGroup.appendChild(dots);
+        }
+        navGroup.appendChild(mkBtn(String(p), p, { active: p === currentPage }));
+        prev = p;
+      }
+
+      navGroup.appendChild(mkBtn('Next', currentPage + 1, { disabled: currentPage >= totalPages }));
+      controls.appendChild(navGroup);
+    }
+
+    el.append(info, controls);
+  }
+
   function showToast(msg, type = 'info') {
     const toast = document.getElementById('toast');
     toast.textContent = msg;
@@ -452,6 +537,8 @@ var App = window.App = (() => {
       'exp-save': () => AppExpenses.saveExpense(),
       'cn-open': () => AppCreditNotes.openModal(),
       'cn-save': () => AppCreditNotes.saveNote(),
+      'rep-print': () => AppReports.printReport(),
+      'rep-csv': () => AppReports.exportCSV(),
       'rep-export': () => AppReports.exportBackup(),
       'rep-restore': () => AppReports.doRestore(),
       'set-save-billing': () => AppSettings.saveBilling(),
@@ -470,8 +557,8 @@ var App = window.App = (() => {
     const map = {
       'dash-month': () => AppDashboard.onMonthChange(el.value),
       'dash-tenant': () => AppDashboard.onTenantChange(el.value),
-      'ten-prop-filter': () => AppTenants.renderTenants(),
-      'ten-show-inactive': () => AppTenants.loadTenants(),
+      'ten-prop-filter': () => AppTenants.onFilterChange(),
+      'ten-show-inactive': () => AppTenants.onFilterChange(),
       'ten-water-mode': () => AppTenants.toggleTenantWaterFields(),
       'vac-date': () => AppVacate.onDateChange(),
       'vac-month': () => AppVacate.onMonthChange(),
@@ -479,12 +566,12 @@ var App = window.App = (() => {
       'vac-apply-deposit': () => AppVacate.recalcSummary(),
       'bills-batch-month': () => AppBills.onBatchMonthChange(),
       'bills-select-all': () => AppBills.toggleAllPreview(el.checked),
-      'bills-month-filter': () => AppBills.loadBills(),
-      'bills-status-filter': () => AppBills.renderBills(),
+      'bills-month-filter': () => AppBills.onFilterChange(),
+      'bills-status-filter': () => AppBills.onFilterChange(),
       'bills-nb-tenant': () => AppBills.onNewBillTenantChange(),
       'bills-nb-water-mode': () => AppBills.toggleNewBillWaterMode(),
       'coll-bill-select': () => AppCollections.onBillSelect(),
-      'exp-filter': () => AppExpenses.renderExpenses(),
+      'exp-filter': () => AppExpenses.onFilterChange(),
     };
     const fn = map[action];
     if (fn) fn();
@@ -493,7 +580,7 @@ var App = window.App = (() => {
   function dispatchInputAction(action, _event, el) {
     const map = {
       'dash-tenant-search': () => AppDashboard.filterTenantMenu(el.value),
-      'ten-search': () => AppTenants.renderTenants(),
+      'ten-search': () => AppTenants.onSearchInput(),
       'ten-pay-preview': () => AppTenants.updatePaymentPreview(),
       'ten-pay-ifsc': () => AppTenants.onIfscInput(),
       'vac-maint': () => AppVacate.onFieldEdit('maint'),
@@ -502,7 +589,7 @@ var App = window.App = (() => {
       'vac-summary': () => AppVacate.recalcSummary(),
       'vac-water': () => AppVacate.recalcWater(),
       'vac-water-amt': () => AppVacate.onFieldEdit('water_amount'),
-      'bills-search': () => AppBills.renderBills(),
+      'bills-search': () => AppBills.onSearchInput(),
       'bills-nb-totals': () => AppBills.recalcNewBillTotals(),
       'bills-nb-eb': () => AppBills.recalcNewBillEB(),
       'bills-nb-water': () => AppBills.recalcNewBillWater(),
@@ -523,6 +610,7 @@ var App = window.App = (() => {
     closeModal,
     confirm: confirmAction,
     actionMenuButton,
+    renderPagination,
     openRowMenu,
     runRowAction,
     closeRowMenu,

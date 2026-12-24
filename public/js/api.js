@@ -15,7 +15,7 @@ var API = window.API = (() => {
     return headers;
   }
 
-  async function fetchWithAuth(path, options = {}) {
+  async function fetchRawWithAuth(path, options = {}) {
     const headers = buildHeaders(options.headers || {});
     const isAuthEndpoint = path.startsWith('/api/auth');
 
@@ -40,7 +40,36 @@ var API = window.API = (() => {
       throw new Error(msg);
     }
 
+    return { res, payload };
+  }
+
+  async function fetchWithAuth(path, options = {}) {
+    const { payload } = await fetchRawWithAuth(path, options);
     return payload;
+  }
+
+  async function fetchPagedWithAuth(path, options = {}) {
+    const { res, payload } = await fetchRawWithAuth(path, options);
+    const items = Array.isArray(payload) ? payload : [];
+    const totalHdr = parseInt(res.headers.get('X-Total-Count') || '', 10);
+    return {
+      items,
+      total: Number.isFinite(totalHdr) ? totalHdr : items.length,
+    };
+  }
+
+  function buildQuery(paramsObj) {
+    const params = [];
+    for (const [k, v] of Object.entries(paramsObj || {})) {
+      if (v === undefined || v === null || v === '' || v === false) continue;
+      if (Array.isArray(v)) {
+        if (v.length === 0) continue;
+        params.push(`${encodeURIComponent(k)}=${encodeURIComponent(v.join(','))}`);
+      } else {
+        params.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+      }
+    }
+    return params.length ? `?${params.join('&')}` : '';
   }
 
   async function fetchBlobWithAuth(path) {
@@ -73,12 +102,21 @@ var API = window.API = (() => {
 
   // ── Properties ──
   const getProperties = () => fetchWithAuth('/api/properties');
+  const getPropertiesPaged = (limit = 20, offset = 0) => fetchPagedWithAuth('/api/properties' + buildQuery({ limit, offset }));
   const createProperty = (data) => fetchWithAuth('/api/properties', { method: 'POST', body: JSON.stringify(data) });
   const updateProperty = (id, data) => fetchWithAuth(`/api/properties/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   const deleteProperty = (id) => fetchWithAuth(`/api/properties/${id}`, { method: 'DELETE' });
 
   // ── Tenants ──
   const getTenants = (all = false) => fetchWithAuth(all ? '/api/tenants?all=true' : '/api/tenants');
+  const getTenantsPaged = ({ includeInactive = false, q = '', propertyIds = [], limit = 20, offset = 0 } = {}) =>
+    fetchPagedWithAuth('/api/tenants' + buildQuery({
+      all: includeInactive ? 'true' : '',
+      q,
+      property_ids: propertyIds,
+      limit,
+      offset,
+    }));
   const createTenant = (data) => fetchWithAuth('/api/tenants', { method: 'POST', body: JSON.stringify(data) });
   const getTenant = (id) => fetchWithAuth(`/api/tenants/${id}`);
   const updateTenant = (id, data) => fetchWithAuth(`/api/tenants/${id}`, { method: 'PUT', body: JSON.stringify(data) });
@@ -101,13 +139,15 @@ var API = window.API = (() => {
     if (params.length) url += '?' + params.join('&');
     return fetchWithAuth(url);
   };
+  const getBillsPaged = ({ month = '', q = '', statuses = [], limit = 20, offset = 0 } = {}) =>
+    fetchPagedWithAuth('/api/bills' + buildQuery({ month, q, statuses, limit, offset }));
   const createBill = (data) => fetchWithAuth('/api/bills', { method: 'POST', body: JSON.stringify(data) });
   const getBill = (id) => fetchWithAuth(`/api/bills/${id}`);
   const updateBill = (id, data) => fetchWithAuth(`/api/bills/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   const deleteBill = (id) => fetchWithAuth(`/api/bills/${id}`, { method: 'DELETE' });
   const sendBill = (id) => fetchWithAuth(`/api/bills/${id}/send`, { method: 'POST' });
   const getBatchPreview = (month) => fetchWithAuth(`/api/bills/batch/preview?month=${encodeURIComponent(month)}`);
-  const batchCreateBills = (month, entries) => fetchWithAuth('/api/bills/batch', { method: 'POST', body: JSON.stringify({ month, entries }) });
+  const batchCreateBills = (month, entries, issueDate = '') => fetchWithAuth('/api/bills/batch', { method: 'POST', body: JSON.stringify({ month, issue_date: issueDate, entries }) });
   const getBillPayments = (id) => fetchWithAuth(`/api/bills/${id}/payments`);
   const recordPayment = (billId, data) => fetchWithAuth(`/api/bills/${billId}/payments`, { method: 'POST', body: JSON.stringify(data) });
   const printBill = (id) => fetchWithAuth(`/api/bills/${id}/print`, { method: 'POST' });
@@ -119,20 +159,31 @@ var API = window.API = (() => {
 
   // ── Expenses ──
   const getExpenses = () => fetchWithAuth('/api/expenses');
+  const getExpensesPaged = ({ propertyIds = [], categories = [], limit = 20, offset = 0 } = {}) =>
+    fetchPagedWithAuth('/api/expenses' + buildQuery({ property_ids: propertyIds, categories, limit, offset }));
   const createExpense = (data) => fetchWithAuth('/api/expenses', { method: 'POST', body: JSON.stringify(data) });
   const updateExpense = (id, data) => fetchWithAuth(`/api/expenses/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   const deleteExpense = (id) => fetchWithAuth(`/api/expenses/${id}`, { method: 'DELETE' });
 
   // ── Credit Notes ──
   const getCreditNotes = (tenantId = '') => fetchWithAuth(tenantId ? `/api/credit-notes?tenant_id=${tenantId}` : '/api/credit-notes');
+  const getCreditNotesPaged = ({ tenantId = 0, limit = 20, offset = 0 } = {}) =>
+    fetchPagedWithAuth('/api/credit-notes' + buildQuery({ tenant_id: tenantId > 0 ? tenantId : '', limit, offset }));
   const createCreditNote = (data) => fetchWithAuth('/api/credit-notes', { method: 'POST', body: JSON.stringify(data) });
   const updateCreditNote = (id, data) => fetchWithAuth(`/api/credit-notes/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   const deleteCreditNote = (id) => fetchWithAuth(`/api/credit-notes/${id}`, { method: 'DELETE' });
 
   // ── Reports ──
   const getDashboard = () => fetchWithAuth('/api/dashboard');
-  const getReportSummary = () => fetchWithAuth('/api/reports/summary');
+  const getReportSummary = (from = '', to = '') => {
+    const params = [];
+    if (from) params.push(`from=${encodeURIComponent(from)}`);
+    if (to) params.push(`to=${encodeURIComponent(to)}`);
+    return fetchWithAuth(params.length ? `/api/reports/summary?${params.join('&')}` : '/api/reports/summary');
+  };
   const getReportAging = () => fetchWithAuth('/api/reports/aging');
+  const getReportAgingPaged = (limit = 20, offset = 0) =>
+    fetchPagedWithAuth('/api/reports/aging' + buildQuery({ limit, offset }));
 
   // ── Settings & Backup ──
   const getSettings = () => fetchWithAuth('/api/settings');
@@ -224,17 +275,17 @@ var API = window.API = (() => {
   }
 
   return {
-    fetchWithAuth, getHealth, getInfo,
+    fetchWithAuth, fetchPagedWithAuth, getHealth, getInfo,
     authStatus, authVerify, authSetPIN, authDisablePIN, authLogout,
-    getProperties, createProperty, updateProperty, deleteProperty,
-    getTenants, createTenant, getTenant, updateTenant, deleteTenant, getTenantLedger,
+    getProperties, getPropertiesPaged, createProperty, updateProperty, deleteProperty,
+    getTenants, getTenantsPaged, createTenant, getTenant, updateTenant, deleteTenant, getTenantLedger,
     getVacatePreview, vacateTenant,
-    getBills, createBill, getBill, updateBill, deleteBill, sendBill,
+    getBills, getBillsPaged, createBill, getBill, updateBill, deleteBill, sendBill,
     getBatchPreview, batchCreateBills, getBillPayments, recordPayment, printBill,
     getPayments, updatePayment, deletePayment,
-    getExpenses, createExpense, updateExpense, deleteExpense,
-    getCreditNotes, createCreditNote, updateCreditNote, deleteCreditNote,
-    getDashboard, getReportSummary, getReportAging,
+    getExpenses, getExpensesPaged, createExpense, updateExpense, deleteExpense,
+    getCreditNotes, getCreditNotesPaged, createCreditNote, updateCreditNote, deleteCreditNote,
+    getDashboard, getReportSummary, getReportAging, getReportAgingPaged,
     getSettings, setSetting, testPrinter, backupExportBlob, backupRestore,
     paiseToRupees,
     rupeesToPaise,
