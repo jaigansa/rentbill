@@ -19,6 +19,10 @@ var AppExpenses = window.AppExpenses = (() => {
     }
   }
 
+  function onFilterChange() {
+    renderExpenses();
+  }
+
   function renderExpenses() {
     const tbody = document.getElementById('expenses-table-body');
     if (!tbody) return;

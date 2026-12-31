@@ -341,6 +341,9 @@ var AppSelect = window.AppSelect = (() => {
     selectEl.classList.add('rb-native-select');
     selectEl.setAttribute('aria-hidden', 'true');
     selectEl.tabIndex = -1;
+    // aria-label is copied to the custom trigger above; remove it from the
+    // hidden native select so it isn't exposed with a stale/duplicated label.
+    selectEl.removeAttribute('aria-label');
 
     const initialVal = nativeValDesc ? nativeValDesc.get.call(selectEl) : selectEl.value;
     const initialMulti = (multi && initialVal && initialVal !== 'ALL') ? [initialVal] : [];

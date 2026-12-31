@@ -257,6 +257,7 @@ var App = window.App = (() => {
 
     const authed = await Auth.check();
     if (authed) {
+      if (window.AppSettings) await window.AppSettings.applySavedTheme();
       await switchTab(currentTab);
     }
   }

@@ -1,29 +1,49 @@
 /* RentBill — PWA Styles (INR only) */
 
 :root {
-  --primary: #102a33;
-  --primary-hover: #163844;
-  --accent: #0e7490;
-  --accent-hover: #0c637b;
-  --bg: #f7f8f3;
+  /* ── Nord Light Theme ── */
+  --primary: #5e81ac;
+  --primary-hover: #81a1c1;
+  --accent: #88c0d0;
+  --accent-hover: #8fbcbb;
+  --bg: #eceff4;
   --card: #ffffff;
-  --text: #0f172a;
-  --text-muted: #5c6b73;
-  --border: #e2e6dc;
-  --success: #15803d;
-  --warning: #d97706;
-  --danger: #e11d48;
-  --shadow: 0 1px 3px 0 rgb(16 42 51 / 0.08), 0 1px 2px -1px rgb(16 42 51 / 0.06);
-  --shadow-md: 0 4px 6px -1px rgb(16 42 51 / 0.1), 0 2px 4px -2px rgb(16 42 51 / 0.06);
+  --text: #2e3440;
+  --text-muted: #4c566a;
+  --border: #d8dee9;
+  --success: #a3be8c;
+  --warning: #ebcb8b;
+  --danger: #bf616a;
+  --shadow: 0 1px 3px 0 rgb(46 52 64 / 0.08), 0 1px 2px -1px rgb(46 52 64 / 0.06);
+  --shadow-md: 0 4px 6px -1px rgb(46 52 64 / 0.1), 0 2px 4px -2px rgb(46 52 64 / 0.06);
   --radius: 0.75rem;
   --radius-sm: 0.5rem;
   --nav-width: 240px;
   --nav-collapsed-width: 72px;
-  --nav-bg: #102a33;
-  --nav-text: #f1f5f9;
-  --nav-text-muted: #9cb3bc;
-  --nav-hover: #163844;
+  --nav-bg: #2e3440;
+  --nav-text: #eceff4;
+  --nav-text-muted: #8fbcbb;
+  --nav-hover: #3b4252;
   --transition: all 0.2s ease;
+}
+
+/* ── Nord Dark Theme ── */
+[data-theme="dark"] {
+  --primary: #88c0d0;
+  --primary-hover: #81a1c1;
+  --accent: #81a1c1;
+  --accent-hover: #8fbcbb;
+  --bg: #2e3440;
+  --card: #3b4252;
+  --text: #eceff4;
+  --text-muted: #8fbcbb;
+  --border: #4c566a;
+  --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.3);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.4), 0 2px 4px -2px rgb(0 0 0 / 0.3);
+  --nav-bg: #2e3440;
+  --nav-text: #eceff4;
+  --nav-text-muted: #8fbcbb;
+  --nav-hover: #3b4252;
 }
 
 * {

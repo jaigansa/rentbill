@@ -3,28 +3,8 @@
 var AppSettings = window.AppSettings = (() => {
   let pinEnabled = false;
   let dbInfo = null;
-  let dbListenersBound = false;
-
-  function bindDBListeners() {
-    if (dbListenersBound) return;
-    dbListenersBound = true;
-    document.getElementById('set-db-path')?.addEventListener('input', syncDBButtons);
-  }
-
-  function syncDBButtons() {
-    const dbInput = document.getElementById('set-db-path');
-    const btnSave = document.getElementById('btn-db-save');
-    const btnReset = document.getElementById('btn-db-reset');
-    if (!dbInfo) return;
-    const locked = !!dbInfo.db_path_locked || !!dbInfo.is_lan_shared;
-    const curVal = (dbInput?.value || '').trim();
-    const unchanged = !curVal || curVal === (dbInfo.db_path || '');
-    if (btnSave) btnSave.disabled = locked || unchanged;
-    if (btnReset) btnReset.disabled = locked || !dbInfo.is_custom_db_path;
-  }
 
   async function init() {
-    bindDBListeners();
     await Promise.all([loadSettings(), loadPINStatus(), loadLANInfo()]);
   }
 
@@ -44,6 +24,16 @@ var AppSettings = window.AppSettings = (() => {
       document.getElementById('set-printer-host').value = s.printer_host || '';
       document.getElementById('set-printer-port').value = s.printer_port || '9100';
       document.getElementById('set-printer-width').value = s.printer_paper_width || '58';
+
+      const themeDark = document.getElementById('set-theme-dark');
+      if (themeDark) {
+        themeDark.checked = s.theme === 'dark';
+        themeDark.onchange = () => {
+          applyTheme(themeDark.checked ? 'dark' : 'light');
+          API.setSetting('theme', themeDark.checked ? 'dark' : 'light').catch(() => {});
+        };
+      }
+      applyTheme(s.theme || 'light');
     } catch (err) {
       App.showToast('Failed to load settings: ' + err.message, 'error');
     }
@@ -103,9 +93,6 @@ var AppSettings = window.AppSettings = (() => {
         }
       }
       if (dbInput) dbInput.disabled = locked;
-      if (modeCopy) modeCopy.disabled = locked;
-      if (modeOpen) modeOpen.disabled = locked;
-      syncDBButtons();
     } catch (_) {
       el.textContent = '';
     }
@@ -127,6 +114,7 @@ var AppSettings = window.AppSettings = (() => {
         API.setSetting('default_water_mode', document.getElementById('set-water-mode').value || 'fixed'),
         API.setSetting('default_water_fixed', String(parseFloat(document.getElementById('set-water-fixed').value) || 0)),
         API.setSetting('default_water_rate', String(parseFloat(document.getElementById('set-water-rate').value) || 0)),
+        API.setSetting('theme', document.getElementById('set-theme-dark')?.checked ? 'dark' : 'light'),
       ]);
       App.showToast('Billing settings saved', 'success');
     } catch (err) {
@@ -198,9 +186,26 @@ var AppSettings = window.AppSettings = (() => {
     }
   }
 
+  function applyTheme(theme) {
+    const html = document.documentElement;
+    if (theme === 'dark') {
+      html.setAttribute('data-theme', 'dark');
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#2e3440');
+    } else {
+      html.removeAttribute('data-theme');
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#2e3440');
+    }
+  }
+
+  async function applySavedTheme() {
+    try {
+      const s = (await API.getSettings()) || {};
+      applyTheme(s.theme || 'light');
+    } catch (_) {}
+  }
+
   async function saveDBPath() {
     const path = document.getElementById('set-db-path').value.trim();
-    const copyCurrent = !!document.getElementById('set-db-mode-copy')?.checked;
     if (!path) {
       App.showToast('Enter a valid database file path', 'error');
       return;
@@ -209,15 +214,13 @@ var AppSettings = window.AppSettings = (() => {
       App.showToast('Already using this database location', 'info');
       return;
     }
-    if (!copyCurrent) {
-      const ok = await App.confirm(
-        `Switch to "${path}"? If this file exists it will be opened; if it does not exist, a new empty database will be created there.`,
-        { title: 'Switch Database File', confirmLabel: 'Switch', danger: false }
-      );
-      if (!ok) return;
-    }
+    const ok = await App.confirm(
+      `Switch to "${path}"? If this file exists it will be opened; if it does not exist, a new empty database will be created there.`,
+      { title: 'Switch Database File', confirmLabel: 'Switch', danger: false }
+    );
+    if (!ok) return;
     try {
-      const res = await API.setDBPath({ path, copy_current: copyCurrent, reset: false });
+      const res = await API.setDBPath({ path, copy_current: false, reset: false });
       App.showToast(`Database switched to ${res.db_path}`, 'success');
       await init();
       await App.Auth.check();
@@ -254,5 +257,5 @@ var AppSettings = window.AppSettings = (() => {
     }
   }
 
-  return { init, saveBilling, savePrinter, testPrinter, setPIN, disablePIN, saveDBPath, resetDBPath };
+  return { init, saveBilling, savePrinter, testPrinter, setPIN, disablePIN, saveDBPath, resetDBPath, applyTheme, applySavedTheme };
 })();

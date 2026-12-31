@@ -618,30 +618,30 @@
           <div class="card">
             <div class="card-title">Landlord &amp; Billing</div>
             <div class="form-group">
-              <label class="form-label" for="set-landlord-name">Landlord / Property Group Name</label>
+              <label class="form-label" for="set-landlord-name">Landlord / Group Name</label>
               <input type="text" id="set-landlord-name" class="form-input" placeholder="e.g. Sharma Properties">
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label" for="set-landlord-phone">Contact Phone</label>
+                <label class="form-label" for="set-landlord-phone">Phone</label>
                 <input type="text" id="set-landlord-phone" class="form-input" placeholder="9876543210">
               </div>
               <div class="form-group">
-                <label class="form-label" for="set-landlord-upi">UPI ID (for bill sharing)</label>
+                <label class="form-label" for="set-landlord-upi">UPI ID</label>
                 <input type="text" id="set-landlord-upi" class="form-input" placeholder="name@upi">
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label" for="set-due-day">Monthly Due Date Day (1–31)</label>
+              <label class="form-label" for="set-due-day">Due Date (1–31)</label>
               <input type="number" id="set-due-day" class="form-input" min="1" max="31" value="5">
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label" for="set-eb-rate">Default EB Rate (₹/unit)</label>
+                <label class="form-label" for="set-eb-rate">EB Rate (₹/unit)</label>
                 <input type="number" id="set-eb-rate" class="form-input" step="0.01" min="0" value="0">
               </div>
               <div class="form-group">
-                <label class="form-label" for="set-water-mode">Default Water Mode</label>
+                <label class="form-label" for="set-water-mode">Water Mode</label>
                 <select id="set-water-mode" class="form-input">
                   <option value="fixed">Fixed Monthly</option>
                   <option value="unit">Unit-based (Meter)</option>
@@ -650,31 +650,41 @@
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label" for="set-water-fixed">Default Fixed Water (₹)</label>
+                <label class="form-label" for="set-water-fixed">Fixed Water (₹)</label>
                 <input type="number" id="set-water-fixed" class="form-input" step="0.01" min="0" value="0">
               </div>
               <div class="form-group">
-                <label class="form-label" for="set-water-rate">Default Water Rate (₹/unit)</label>
+                <label class="form-label" for="set-water-rate">Water Rate (₹/unit)</label>
                 <input type="number" id="set-water-rate" class="form-input" step="0.01" min="0" value="0">
               </div>
             </div>
-            <button class="btn btn-primary" data-action="set-save-billing">Save Billing Settings</button>
+            <button class="btn btn-primary" data-action="set-save-billing">Save</button>
+          </div>
+          <div class="card">
+            <div class="card-title">Appearance</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="set-theme-dark"> Dark mode
+                </label>
+              </div>
+            </div>
           </div>
 
           <div class="card">
-            <div class="card-title">Thermal POS Printer (TCP ESC/POS)</div>
+            <div class="card-title">POS Printer (TCP)</div>
             <div class="form-group">
               <label class="checkbox-label">
-                <input type="checkbox" id="set-printer-enabled"> Enable Network POS Printer
+                <input type="checkbox" id="set-printer-enabled"> Enable Printer
               </label>
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label" for="set-printer-host">Printer IP / Host</label>
+                <label class="form-label" for="set-printer-host">Printer IP</label>
                 <input type="text" id="set-printer-host" class="form-input" placeholder="192.168.1.50">
               </div>
               <div class="form-group">
-                <label class="form-label" for="set-printer-port">TCP Port</label>
+                <label class="form-label" for="set-printer-port">Port</label>
                 <input type="number" id="set-printer-port" class="form-input" value="9100">
               </div>
             </div>
@@ -693,7 +703,7 @@
 
           <div class="card">
             <div class="card-title">
-              <span>PIN Security</span>
+              <span>PIN</span>
               <span class="status-badge" id="set-pin-badge">Disabled</span>
             </div>
             <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:1rem;">Protect RentBill with a 4-digit PIN (required for app lock and remote LAN access).</p>
@@ -715,27 +725,14 @@
 
           <div class="card">
             <div class="card-title">
-              <span>Database File Location</span>
+              <span>Database Location</span>
               <span class="status-badge" id="set-db-size">-</span>
             </div>
             <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:0.85rem;">Choose where RentBill stores its SQLite database file (for example a local folder or backup directory). Changes take effect immediately.</p>
             <div class="form-group">
-              <label class="form-label" for="set-db-path">Database File Path (.db or folder/)</label>
+              <label class="form-label" for="set-db-path">Database File Path</label>
               <input type="text" id="set-db-path" class="form-input" placeholder="~/.local/share/rentbill/rentbill.db">
               <div id="set-db-note" style="font-size:0.78rem;color:var(--text-muted);margin-top:0.35rem;"></div>
-            </div>
-            <div class="form-group">
-              <div class="db-mode-group" id="set-db-mode-group">
-                <label class="db-mode-option">
-                  <input type="radio" name="set-db-mode" id="set-db-mode-copy" value="copy" checked>
-                  <span>Copy current data to new file</span>
-                </label>
-                <label class="db-mode-option">
-                  <input type="radio" name="set-db-mode" id="set-db-mode-open" value="open">
-                  <span>Open existing / create empty file</span>
-                </label>
-              </div>
-              <div class="db-sync-hint">If storing in a cloud-synced folder or external drive, close RentBill before syncing or unplugging.</div>
             </div>
             <div class="toolbar">
               <button class="btn btn-primary" id="btn-db-save" data-action="set-save-db">Apply Location</button>
@@ -744,7 +741,7 @@
           </div>
 
           <div class="card">
-            <div class="card-title">LAN &amp; Backup Info</div>
+            <div class="card-title">LAN &amp; Backup</div>
             <div id="set-lan-info" style="font-size:0.88rem;color:var(--text-muted);margin-bottom:1rem;"></div>
             <div class="toolbar">
               <button class="btn btn-outline" data-action="rep-export">Download JSON Backup</button>
